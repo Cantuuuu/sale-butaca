@@ -452,7 +452,8 @@ func (s *Service) teamSales(ctx context.Context, install, pointID uuid.UUID) (Te
 	end := start.AddDate(0, 0, 1)
 	rows, err := s.db.Query(ctx, `
 		SELECT o.created_at, o.folio,
-			CASE WHEN o.channel = 'team' AND o.status = 'held' AND NOT EXISTS (
+			CASE WHEN o.channel = 'team' AND o.status = 'held'
+				AND o.created_at > now() - interval '10 minutes' AND NOT EXISTS (
 				SELECT 1
 				FROM tickets ticket
 				LEFT JOIN seat_claims claim ON claim.install_id = ticket.install_id

@@ -493,9 +493,43 @@ func TestExpiredTeamProposalIsNotOfferedForResumption(t *testing.T) {
 		setup.install, reply.Folio).Scan(&orderID); err != nil {
 		t.Fatal(err)
 	}
+	timeZoneSet := false
+	for _, zone := range mexicoTimeZones {
+		location, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		localNow := time.Now().In(location)
+		if localNow.Hour() == 0 && localNow.Minute() < 11 {
+			continue
+		}
+		if err := m.service.setTimeZone(t.Context(), setup.install, zone); err != nil {
+			t.Fatal(err)
+		}
+		timeZoneSet = true
+		break
+	}
+	if !timeZoneSet {
+		t.Fatal("no se encontró una zona horaria con más de 11 minutos del inicio del día")
+	}
 	sales, err := m.service.teamSales(t.Context(), setup.install, team.Point.ID)
 	if err != nil || len(sales.Sales) != 1 || sales.More || sales.Sales[0].ProposalID == "" {
 		t.Fatalf("no ofreció una propuesta vigente: %+v, %v", sales, err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE orders SET created_at = now() - interval '11 minutes'
+		WHERE install_id = $1 AND id = $2`, setup.install, orderID); err != nil {
+		t.Fatal(err)
+	}
+	var claimActive bool
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT until > now() FROM seat_claims WHERE install_id = $1 AND order_id = $2`,
+		setup.install, orderID).Scan(&claimActive); err != nil || !claimActive {
+		t.Fatalf("el apartado debía seguir vigente: %t, %v", claimActive, err)
+	}
+	sales, err = m.service.teamSales(t.Context(), setup.install, team.Point.ID)
+	if err != nil || len(sales.Sales) != 1 || sales.More || sales.Sales[0].ProposalID != "" {
+		t.Fatalf("ofreció reanudar un cobro de hace 11 minutos: %+v, %v", sales, err)
 	}
 	m.expireClaim(t, setup, orderID)
 	sales, err = m.service.teamSales(t.Context(), setup.install, team.Point.ID)
