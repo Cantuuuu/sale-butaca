@@ -186,6 +186,13 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
   await door.locator("#door-code").fill(folio);
   await door.locator("#door-code").press("Enter");
   await expect(door.locator("#door-tickets .door-ticket-card")).toHaveCount(2);
+  await door.locator("#door-code").fill("AAAAAA");
+  await door.locator("#door-code").press("Enter");
+  await expect(door.locator("#door-result")).toHaveText("No encontramos ese boleto.");
+  await expect(door.getByRole("button", { name: "Dejar pasar" })).toHaveCount(0);
+  await door.locator("#door-code").fill(folio);
+  await door.locator("#door-code").press("Enter");
+  await expect(door.locator("#door-tickets .door-ticket-card")).toHaveCount(2);
   await door.getByRole("button", { name: "Dejar pasar" }).first().click();
   await expect(door.locator("#door-result")).toHaveText("Pasa: A1, Zona General");
   await expect(door.locator("#door-counter")).toHaveText("Entraron 1 de 2");

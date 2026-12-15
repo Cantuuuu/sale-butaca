@@ -134,11 +134,11 @@ async function refreshDoorPerformances() {
 }
 
 async function checkDoorCode(code) {
+  clearDoorResult();
   if (!currentDoorPerformanceID) {
     showDoorResult("Elige una función.", false);
     return;
   }
-  find("#door-result").hidden = true;
   try {
     const result = await call("POST", "api/team/door/check", {
       performance_id: currentDoorPerformanceID,
