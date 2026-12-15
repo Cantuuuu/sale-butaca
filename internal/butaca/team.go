@@ -462,7 +462,9 @@ func (s *Service) teamSales(ctx context.Context, install, pointID uuid.UUID) (Te
 					AND (claim.seat_id IS NULL OR claim.until IS NULL OR claim.until <= now())
 			) THEN coalesce(o.proposal_id, '') ELSE '' END,
 			sh.title,
-			count(t.id)::int, o.total_cents, o.status
+			count(t.id)::int,
+			CASE WHEN o.status = 'outside' THEN o.paid_amount_cents ELSE o.total_cents END,
+			o.status
 		FROM orders o
 		JOIN performances p ON p.install_id = o.install_id AND p.id = o.performance_id
 		JOIN shows sh ON sh.install_id = p.install_id AND sh.id = p.show_id

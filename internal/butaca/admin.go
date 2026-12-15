@@ -596,7 +596,12 @@ func (s *Service) performanceSales(ctx context.Context, install, performance uui
 			count(t.id) FILTER (WHERE o.status = 'paid')::int,
 			coalesce(sum(t.price_cents) FILTER (WHERE o.status = 'paid'), 0),
 			count(t.id) FILTER (WHERE o.status = 'outside')::int,
-			coalesce(sum(t.price_cents) FILTER (WHERE o.status = 'outside'), 0)
+			coalesce((
+				SELECT sum(outside_order.paid_amount_cents)
+				FROM orders outside_order
+				WHERE outside_order.install_id = $1 AND outside_order.performance_id = $2
+					AND outside_order.status = 'outside'
+			), 0)
 		FROM tickets t
 		JOIN orders o ON o.install_id = t.install_id AND o.id = t.order_id
 		WHERE t.install_id = $1 AND t.performance_id = $2 AND o.status IN ('paid', 'outside')`,

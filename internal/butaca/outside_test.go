@@ -161,7 +161,7 @@ func TestClosedOutsideReclaimsAnExpiredFreeSeat(t *testing.T) {
 
 func TestPerformanceSalesSeparatesSaleAndOutsideTotals(t *testing.T) {
 	m := newButacaModule(t)
-	setup := newFixture(t, m, []string{"11"}, 2500)
+	setup := newFixture(t, m, []string{"111"}, 2500)
 	discountID, err := m.service.saveDiscount(t.Context(), setup.install,
 		DiscountInput{Name: "Estudiante", Percent: 50}, uuid.Nil)
 	if err != nil {
@@ -176,7 +176,10 @@ func TestPerformanceSalesSeparatesSaleAndOutsideTotals(t *testing.T) {
 	m.core.SignInTeam(&team)
 	input := quotedTeamOrder(t, m.service, team, TeamOrderInput{
 		PerformanceID: setup.performanceID,
-		Seats:         []TeamSeatInput{{SeatID: setup.seatIDs[1], DiscountID: discountID}},
+		Seats: []TeamSeatInput{
+			{SeatID: setup.seatIDs[1], DiscountID: discountID},
+			{SeatID: setup.seatIDs[2], DiscountID: discountID},
+		},
 	})
 	reply, err := m.service.ProposeTeam(t.Context(), team, "", input)
 	if err != nil {
@@ -194,7 +197,7 @@ func TestPerformanceSalesSeparatesSaleAndOutsideTotals(t *testing.T) {
 	receiver := m.receiver(t)
 	m.paid(t, receiver, "event-report-paid", setup.install, customerOrder.OrderID, nil)
 	outside := sale.Payment{
-		InstallID: setup.install, PaymentID: uuid.New(), AmountCents: 1250, Point: &point,
+		InstallID: setup.install, PaymentID: uuid.New(), AmountCents: 3125, Point: &point,
 		Metadata: map[string]string{"order_id": outsideOrderID.String()},
 	}
 	if status := saletest.SendEvent(t, receiver, "event-report-outside", "payment.closed_outside", outside); status != http.StatusNoContent {
@@ -205,8 +208,8 @@ func TestPerformanceSalesSeparatesSaleAndOutsideTotals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sales.SoldCount != 2 || sales.PaidCount != 1 || sales.PaidTotalCents != 2500 ||
-		sales.OutsideCount != 1 || sales.OutsideTotalCents != 1250 || len(sales.Tickets) != 2 {
+	if sales.SoldCount != 3 || sales.PaidCount != 1 || sales.PaidTotalCents != 2500 ||
+		sales.OutsideCount != 2 || sales.OutsideTotalCents != 3125 || len(sales.Tickets) != 3 {
 		t.Fatalf("resumen de ventas: %+v", sales)
 	}
 	var foundDiscount bool
@@ -217,6 +220,11 @@ func TestPerformanceSalesSeparatesSaleAndOutsideTotals(t *testing.T) {
 	}
 	if !foundDiscount {
 		t.Fatal("el reporte no mostró el descuento del boleto")
+	}
+	teamSales, err := m.service.teamSales(t.Context(), setup.install, point.ID)
+	if err != nil || len(teamSales.Sales) != 1 || teamSales.More ||
+		teamSales.Sales[0].TotalCents != 3125 || teamSales.Sales[0].TicketCount != 2 {
+		t.Fatalf("total de efectivo en taquilla: %+v, %v", teamSales, err)
 	}
 }
 
