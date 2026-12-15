@@ -13,6 +13,7 @@ import (
 
 type PublicPerformance struct {
 	ID        uuid.UUID   `json:"id"`
+	ShowID    uuid.UUID   `json:"show_id"`
 	ShowTitle string      `json:"show_title"`
 	HallName  string      `json:"hall_name"`
 	HallType  string      `json:"hall_type"`
@@ -65,14 +66,15 @@ type TicketView struct {
 }
 
 type OrderView struct {
-	ID        uuid.UUID    `json:"id"`
-	Folio     string       `json:"folio"`
-	Status    string       `json:"status"`
-	ShowTitle string       `json:"show_title"`
-	HallName  string       `json:"hall_name"`
-	StartsAt  time.Time    `json:"starts_at"`
-	TimeZone  string       `json:"time_zone"`
-	Tickets   []TicketView `json:"tickets"`
+	ID                uuid.UUID    `json:"id"`
+	Folio             string       `json:"folio"`
+	Status            string       `json:"status"`
+	PerformanceStatus string       `json:"performance_status"`
+	ShowTitle         string       `json:"show_title"`
+	HallName          string       `json:"hall_name"`
+	StartsAt          time.Time    `json:"starts_at"`
+	TimeZone          string       `json:"time_zone"`
+	Tickets           []TicketView `json:"tickets"`
 }
 
 func (s *Service) publicPerformances(ctx context.Context, install uuid.UUID) ([]PublicPerformance, error) {
@@ -89,7 +91,7 @@ func (s *Service) salePerformances(ctx context.Context, install uuid.UUID, team 
 		return nil, err
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT p.id, sh.title, h.name, h.type, p.starts_at,
+		SELECT p.id, p.show_id, sh.title, h.name, h.type, p.starts_at,
 			(
 				SELECT count(*)::int
 				FROM seats seat
@@ -119,7 +121,7 @@ func (s *Service) salePerformances(ctx context.Context, install uuid.UUID, team 
 	for rows.Next() {
 		var performance PublicPerformance
 		performance.TimeZone = timeZone
-		if err := rows.Scan(&performance.ID, &performance.ShowTitle, &performance.HallName,
+		if err := rows.Scan(&performance.ID, &performance.ShowID, &performance.ShowTitle, &performance.HallName,
 			&performance.HallType, &performance.StartsAt, &performance.Available); err != nil {
 			return nil, fmt.Errorf("leer funciones públicas: %w", err)
 		}
@@ -268,13 +270,13 @@ func (s *Service) myOrders(ctx context.Context, install uuid.UUID, tokens []stri
 		var order OrderView
 		var performanceID uuid.UUID
 		err = s.db.QueryRow(ctx, `
-			SELECT o.id, o.folio, o.status, sh.title, h.name, p.starts_at, p.id
+			SELECT o.id, o.folio, o.status, p.status, sh.title, h.name, p.starts_at, p.id
 			FROM orders o
 			JOIN performances p ON p.install_id = o.install_id AND p.id = o.performance_id
 			JOIN shows sh ON sh.install_id = p.install_id AND sh.id = p.show_id
 			JOIN halls h ON h.install_id = p.install_id AND h.id = p.hall_id
 			WHERE o.install_id = $1 AND o.order_token_hash = $2`,
-			install, proof[:]).Scan(&order.ID, &order.Folio, &order.Status, &order.ShowTitle,
+			install, proof[:]).Scan(&order.ID, &order.Folio, &order.Status, &order.PerformanceStatus, &order.ShowTitle,
 			&order.HallName, &order.StartsAt, &performanceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
@@ -290,7 +292,7 @@ func (s *Service) myOrders(ctx context.Context, install uuid.UUID, tokens []stri
 		if err != nil {
 			return nil, err
 		}
-		if order.Status == "paid" || order.Status == "outside" {
+		if (order.Status == "paid" || order.Status == "outside") && order.PerformanceStatus != "cancelled" {
 			order.Tickets, err = s.orderTickets(ctx, install, order.ID, performanceID)
 			if err != nil {
 				return nil, err

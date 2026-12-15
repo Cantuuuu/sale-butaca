@@ -24,6 +24,16 @@
         </form>
       </section>
       <section class="card">
+        <h2>Tu equipo</h2>
+        <p class="muted">Ponle nombre a cada persona para verla en los reportes. SALE no nos dice su nombre.</p>
+        <div id="team-members" class="stack"></div>
+      </section>
+      <section class="card">
+        <h2>Tus QR</h2>
+        <p class="muted">Liga el QR del cartel a una obra para que abra directo sus funciones.</p>
+        <div id="panel-points" class="stack"></div>
+      </section>
+      <section class="card">
         <h2>Salas</h2>
         <form id="hall-form">
           <input id="hall-id" name="id" type="hidden" />
@@ -120,16 +130,31 @@
         </form>
         <div id="performances" class="stack"></div>
         <section id="sales-detail" class="card" hidden>
+          <p id="report-status" class="muted"></p>
           <h3>Vendidos</h3>
           <p id="sold-count"></p>
+          <h3>Entradas</h3>
+          <p id="admission-count"></p>
           <h3>Pagado con SALE</h3>
           <p id="paid-sales"></p>
-          <h3>Efectivo</h3>
+          <h3>Efectivo (lo dijo el comercio)</h3>
           <p id="outside-sales"></p>
+          <h3>Por QR</h3>
+          <div id="sales-by-point"></div>
+          <h3>Por persona del equipo</h3>
+          <div id="sales-by-member"></div>
+          <h3>Con descuento</h3>
+          <div id="sales-by-discount"></div>
           <h3>Boletos</h3>
           <div id="sold-tickets"></div>
           <h3>Pagó sin butaca</h3>
           <div id="needs-seat"></div>
+          <h3>Devoluciones</h3>
+          <p class="muted">SALE no devuelve el dinero por ti: devuélvelo desde tu banco o en efectivo cuando la persona traiga su folio.</p>
+          <h4>Por devolver</h4>
+          <div id="refunds-pending"></div>
+          <h4>Devueltos</h4>
+          <div id="refunds-done"></div>
         </section>
       </section>
     </main>

@@ -2,6 +2,7 @@ package butaca
 
 import (
 	"embed"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"net/http"
@@ -47,6 +48,13 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/panel/shows", s.sale.AsMerchant(s.log, s.createShow))
 	mux.HandleFunc("POST /api/panel/performances", s.sale.AsMerchant(s.log, s.createPerformance))
 	mux.HandleFunc("GET /api/panel/performances/{id}", s.sale.AsMerchant(s.log, s.handlePerformanceSales))
+	mux.HandleFunc("GET /api/panel/performances/{id}/map", s.sale.AsMerchant(s.log, s.handlePanelPerformanceMap))
+	mux.HandleFunc("POST /api/panel/performances/{id}/cancel", s.sale.AsMerchant(s.log, s.handleCancelPerformance))
+	mux.HandleFunc("POST /api/panel/orders/{id}/refunded", s.sale.AsMerchant(s.log, s.handleMarkRefunded))
+	mux.HandleFunc("POST /api/panel/orders/{id}/refund-request", s.sale.AsMerchant(s.log, s.handleRefundRequest))
+	mux.HandleFunc("POST /api/panel/tickets/{id}/seat", s.sale.AsMerchant(s.log, s.handleReassignTicket))
+	mux.HandleFunc("PUT /api/panel/team/{key}", s.sale.AsMerchant(s.log, s.handleSetTeamMemberName))
+	mux.HandleFunc("PUT /api/panel/points/{point_id}/show", s.sale.AsMerchant(s.log, s.handleSetPointShow))
 	mux.HandleFunc("GET /{file}", s.asset)
 	mux.HandleFunc("GET /vendor/{file}", s.vendorAsset)
 }
@@ -73,7 +81,18 @@ func (s *Service) customerSession(w http.ResponseWriter, r *http.Request, custom
 		s.fail(w, "abrir la cartelera", err)
 		return
 	}
-	sale.Reply(w, http.StatusOK, map[string]string{"time_zone": timeZone})
+	reply := map[string]any{"time_zone": timeZone}
+	if customer.Point.ID != uuid.Nil {
+		show, err := s.customerShow(r.Context(), customer.InstallID, customer.Point.ID)
+		if err != nil {
+			s.fail(w, "abrir la cartelera", err)
+			return
+		}
+		if show != nil {
+			reply["show_id"] = *show
+		}
+	}
+	sale.Reply(w, http.StatusOK, reply)
 }
 
 func (s *Service) teamSession(w http.ResponseWriter, r *http.Request, team sale.Team) {
@@ -81,8 +100,14 @@ func (s *Service) teamSession(w http.ResponseWriter, r *http.Request, team sale.
 		s.replyInputError(w, ErrInvalidSelection)
 		return
 	}
-	if err := s.rememberPoint(r, team.InstallID, team.Point); err != nil {
-		s.fail(w, "guardar el QR", err)
+	seen := time.Now()
+	if err := pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
+		if err := savePoint(r.Context(), tx, team.InstallID, team.Point, seen); err != nil {
+			return err
+		}
+		return saveTeamMember(r.Context(), tx, team.InstallID, team.Member.ID, seen)
+	}); err != nil {
+		s.fail(w, "abrir la taquilla", err)
 		return
 	}
 	timeZone, err := s.timeZone(r.Context(), team.InstallID)
@@ -331,6 +356,123 @@ func (s *Service) handlePerformanceSales(w http.ResponseWriter, r *http.Request,
 	sale.Reply(w, http.StatusOK, result)
 }
 
+func (s *Service) handleCancelPerformance(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	id, err := parsePathID(r)
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "La función no es válida.")
+		return
+	}
+	if err := s.cancelPerformance(r.Context(), merchant.InstallID, id); err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *Service) handlePanelPerformanceMap(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	id, err := parsePathID(r)
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "La función no es válida.")
+		return
+	}
+	view, err := s.teamPerformanceMap(r.Context(), merchant.InstallID, id)
+	if err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, view)
+}
+
+func (s *Service) handleMarkRefunded(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	id, err := parsePathID(r)
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "El pedido no es válido.")
+		return
+	}
+	if err := s.markRefunded(r.Context(), merchant.InstallID, id); err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) handleRefundRequest(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	id, err := parsePathID(r)
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "El pedido no es válido.")
+		return
+	}
+	if err := s.requestRefund(r.Context(), merchant.InstallID, id); err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) handleReassignTicket(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	id, err := parsePathID(r)
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "El boleto no es válido.")
+		return
+	}
+	var input struct {
+		SeatID uuid.UUID `json:"seat_id"`
+	}
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	if err := s.reassignTicket(r.Context(), merchant.InstallID, id, input.SeatID); err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) handleSetTeamMemberName(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	var input struct {
+		Name string `json:"name"`
+	}
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	if err := s.setTeamMemberName(r.Context(), merchant.InstallID, r.PathValue("key"), input.Name); err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) handleSetPointShow(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	point, err := uuid.Parse(r.PathValue("point_id"))
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "El QR no es válido.")
+		return
+	}
+	var input map[string]json.RawMessage
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	rawShow, ok := input["show_id"]
+	if !ok {
+		s.replyInputError(w, ErrInvalidSelection)
+		return
+	}
+	var show *uuid.UUID
+	if string(rawShow) != "null" {
+		var parsed uuid.UUID
+		if err := json.Unmarshal(rawShow, &parsed); err != nil || parsed == uuid.Nil {
+			s.replyInputError(w, ErrInvalidSelection)
+			return
+		}
+		show = &parsed
+	}
+	if err := s.setPointShow(r.Context(), merchant.InstallID, point, show); err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Service) handlePublicPerformances(w http.ResponseWriter, r *http.Request) {
 	install, err := sale.InstallID(r)
 	if err != nil {
@@ -418,8 +560,9 @@ func (s *Service) replyInputError(w http.ResponseWriter, err error) {
 		errors.Is(err, ErrTooManyTeamTickets), errors.Is(err, ErrTooManyOrders), errors.Is(err, ErrTotalTooHigh),
 		errors.Is(err, ErrInvalidTimeZone):
 		sale.ReplyError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, ErrSeatUnavailable), errors.Is(err, ErrHallSold), errors.Is(err, ErrHallBusy),
-		errors.Is(err, ErrPerformanceClosed):
+	case errors.Is(err, ErrSeatUnavailable), errors.Is(err, ErrSeatOccupied),
+		errors.Is(err, ErrTicketNotReassignable), errors.Is(err, ErrRefundUnavailable),
+		errors.Is(err, ErrHallSold), errors.Is(err, ErrHallBusy), errors.Is(err, ErrPerformanceClosed):
 		message := err.Error()
 		if errors.Is(err, ErrSeatUnavailable) {
 			message += ". Actualiza el mapa."
