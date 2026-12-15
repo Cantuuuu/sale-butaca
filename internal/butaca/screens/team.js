@@ -13,6 +13,7 @@ let currentMap;
 let renderedPerformanceID;
 let doorPerformances = [];
 let currentDoorPerformanceID = "";
+const admittedByThisCamera = new Set();
 let stopDoorScanner = () => {};
 let doorCameraRequestID = 0;
 let discounts = [];
@@ -64,6 +65,7 @@ function renderDoorPerformances(performances) {
     option.value = performance.id;
   }
   select.value = doorPerformances.some((performance) => performance.id === savedID) ? savedID : "";
+  if (currentDoorPerformanceID !== select.value) admittedByThisCamera.clear();
   currentDoorPerformanceID = select.value;
   if (currentDoorPerformanceID)
     sessionStorage.setItem(doorPerformanceKey, currentDoorPerformanceID);
@@ -133,16 +135,17 @@ async function refreshDoorPerformances() {
   renderDoorPerformances(result.performances);
 }
 
-async function checkDoorCode(code, { fromFolioList = false } = {}) {
+async function checkDoorCode(code, { fromCamera = false, fromFolioList = false } = {}) {
   if (fromFolioList) find("#door-result").hidden = true;
   else clearDoorResult();
   if (!currentDoorPerformanceID) {
     showDoorResult("Elige una función.", false);
     return;
   }
+  const performanceID = currentDoorPerformanceID;
   try {
     const result = await call("POST", "api/team/door/check", {
-      performance_id: currentDoorPerformanceID,
+      performance_id: performanceID,
       code,
     });
     if (Array.isArray(result.tickets)) {
@@ -154,6 +157,8 @@ async function checkDoorCode(code, { fromFolioList = false } = {}) {
       return;
     }
     if (!result.ticket) return;
+    if (fromCamera && currentDoorPerformanceID === performanceID)
+      admittedByThisCamera.add(normalizeDoorCode(code));
     showDoorResult(`Pasa: ${result.ticket.label}, Zona ${result.ticket.zone_name}`, true);
     updateDoorTicketState(code);
     await refreshDoorPerformances().catch(() => {});
@@ -164,6 +169,7 @@ async function checkDoorCode(code, { fromFolioList = false } = {}) {
 
 function closeDoorCamera() {
   doorCameraRequestID += 1;
+  admittedByThisCamera.clear();
   sessionStorage.removeItem(doorCameraRequestedKey);
   stopDoorScanner();
   stopDoorScanner = () => {};
@@ -176,7 +182,10 @@ async function openDoorCamera(requestID) {
   find("#door-camera").hidden = true;
   find("#door-camera-controls").hidden = false;
   const stop = await startScanner(find("#door-camera-view"), {
-    onCode: (code) => void checkDoorCode(code),
+    onCode: (code) => {
+      if (admittedByThisCamera.has(normalizeDoorCode(code))) return;
+      void checkDoorCode(code, { fromCamera: true });
+    },
     onProblem: (message) => {
       closeDoorCamera();
       find("#door-camera-problem").textContent = message;
@@ -537,6 +546,7 @@ for (const tab of [find("#sales-tab"), find("#door-tab")]) {
 
 find("#door-performance").addEventListener("change", (event) => {
   currentDoorPerformanceID = event.target.value;
+  admittedByThisCamera.clear();
   if (currentDoorPerformanceID)
     sessionStorage.setItem(doorPerformanceKey, currentDoorPerformanceID);
   else sessionStorage.removeItem(doorPerformanceKey);
