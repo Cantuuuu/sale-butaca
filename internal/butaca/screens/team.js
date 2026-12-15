@@ -324,7 +324,9 @@ async function load() {
   const hasResumableSale = (sales?.sales ?? []).some((sale) => Boolean(sale.proposal_id));
   const hasWork = performances.length > 0 || hasResumableSale;
   const emptyState = find("#empty-state");
-  emptyState.textContent = hasWork ? "" : "No hay funciones a la venta. Agrégalas en el panel de Butaca.";
+  emptyState.textContent = hasWork
+    ? ""
+    : "No hay funciones a la venta. Agrégalas en el panel de Butaca.";
   emptyState.hidden = hasWork;
   return hasWork;
 }
