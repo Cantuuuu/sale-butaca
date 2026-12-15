@@ -93,6 +93,10 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
     .locator("article.function-card")
     .filter({ hasText: showTitle });
   await customerPerformance.getByRole("button", { name: "Elegir boletos" }).click();
+  await expect(customer.locator("#seat-selection")).toBeVisible();
+  await customer.getByRole("button", { name: "Ver otras funciones" }).click();
+  await expect(customer.locator("#seat-selection")).toBeHidden();
+  await customerPerformance.getByRole("button", { name: "Elegir boletos" }).click();
   await customer.getByRole("button", { name: /Fila A, butaca A1/ }).click();
   await customer.getByRole("button", { name: /Fila A, butaca A2/ }).click();
   await customer.getByRole("button", { name: "Seguir con $40.00" }).click();

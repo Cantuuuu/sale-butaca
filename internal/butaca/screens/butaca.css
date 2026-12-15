@@ -20,6 +20,10 @@ section,
   min-width: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .inline-form,
 .zone-tools,
 .zone-legend,
