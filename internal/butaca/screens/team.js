@@ -13,6 +13,7 @@ let currentMap;
 let renderedPerformanceID;
 let doorPerformances = [];
 let currentDoorPerformanceID = "";
+let doorPerformancesReady = Promise.resolve();
 const admittedByThisCamera = new Map();
 let stopDoorScanner = () => {};
 let doorCameraRequestID = 0;
@@ -135,7 +136,15 @@ async function refreshDoorPerformances() {
   renderDoorPerformances(result.performances);
 }
 
+function loadDoorPerformancesInBackground() {
+  find("#door-counter").textContent = "Cargando funciones…";
+  doorPerformancesReady = refreshDoorPerformances().catch(() => {
+    find("#door-counter").textContent = "No pudimos cargar las funciones de puerta.";
+  });
+}
+
 async function checkDoorCode(code, { fromCamera = false, fromFolioList = false } = {}) {
+  await doorPerformancesReady;
   if (fromFolioList) find("#door-result").hidden = true;
   else clearDoorResult();
   if (!currentDoorPerformanceID) {
@@ -202,6 +211,7 @@ async function openDoorCamera(requestID) {
 }
 
 async function requestDoorCamera() {
+  await doorPerformancesReady;
   if (!currentDoorPerformanceID) {
     showDoorResult("Elige una función.", false);
     return;
@@ -513,19 +523,18 @@ async function load() {
   const session = await call("GET", "api/team/session");
   pointName = session.point_name;
   timeZone = session.time_zone;
-  const [catalogue, discountList, doorList] = await Promise.all([
+  const [catalogue, discountList] = await Promise.all([
     call("GET", "api/team/performances"),
     call("GET", "api/team/discounts"),
-    call("GET", "api/team/door/performances"),
   ]);
   discounts = discountList.discounts ?? [];
-  renderDiscounts();
   const performances = catalogue.performances ?? [];
+  renderDiscounts();
+  loadDoorPerformancesInBackground();
+  const sales = await loadSales();
   renderPerformances(performances);
-  renderDoorPerformances(doorList.performances);
   find("#sales-section").hidden = false;
   find("#retry").hidden = true;
-  const sales = await loadSales();
   const hasResumableSale = (sales?.sales ?? []).some((sale) => Boolean(sale.proposal_id));
   const hasWork = performances.length > 0 || hasResumableSale;
   const emptyState = find("#empty-state");
