@@ -443,6 +443,8 @@ func (s *Service) replyProposalError(w http.ResponseWriter, err error) {
 		sale.ReplyError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrTotalTooHigh):
 		sale.ReplyError(w, http.StatusBadRequest, "El total no puede pasar de $50,000.00.")
+	case errors.Is(err, ErrTeamQuoteChanged):
+		sale.ReplyError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, ErrPerformanceClosed):
 		sale.ReplyError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, ErrNotFound):

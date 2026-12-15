@@ -174,10 +174,11 @@ func TestPerformanceSalesSeparatesSaleAndOutsideTotals(t *testing.T) {
 		Member:    sale.Member{ID: "equipo"},
 	}
 	m.core.SignInTeam(&team)
-	reply, err := m.service.ProposeTeam(t.Context(), team, "", TeamOrderInput{
+	input := quotedTeamOrder(t, m.service, team, TeamOrderInput{
 		PerformanceID: setup.performanceID,
 		Seats:         []TeamSeatInput{{SeatID: setup.seatIDs[1], DiscountID: discountID}},
 	})
+	reply, err := m.service.ProposeTeam(t.Context(), team, "", input)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -350,9 +350,16 @@ find("#charge-button").addEventListener("click", () =>
     find("#charge-button").disabled = true;
     let order;
     try {
-      order = await call("POST", "api/team/orders", requestBody());
+      order = await call("POST", "api/team/orders", {
+        ...requestBody(),
+        quoted_total_cents: currentQuote.total_cents,
+      });
     } catch (error) {
-      if (error.status === 409) await refreshMap();
+      if (error.status === 409 && error.message === "El precio cambió. Revisa el total.") {
+        renderQuote(await call("POST", "api/team/quote", requestBody()));
+      } else if (error.status === 409) {
+        await refreshMap();
+      }
       if (error.status === 400 && error.message === "Revisa lo que elegiste.")
         await refreshDiscounts();
       throw error;

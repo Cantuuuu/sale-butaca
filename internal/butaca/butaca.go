@@ -35,6 +35,7 @@ var (
 	ErrInvalidSelection   = errors.New("Revisa lo que elegiste.")
 	ErrInvalidPrice       = errors.New("el precio debe ser de $1.00 a $50,000.00")
 	ErrInvalidDiscount    = errors.New("revisa el nombre y el porcentaje del descuento.")
+	ErrTeamQuoteChanged   = errors.New("El precio cambió. Revisa el total.")
 	ErrTotalTooHigh       = errors.New("el total supera $50,000.00")
 	ErrTooManyTickets     = errors.New("puedes elegir hasta 10 boletos")
 	ErrTooManyTeamTickets = errors.New("puedes elegir hasta 50 boletos")

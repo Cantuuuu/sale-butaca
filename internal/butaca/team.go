@@ -23,10 +23,11 @@ type TeamSeatInput struct {
 }
 
 type TeamOrderInput struct {
-	PerformanceID uuid.UUID       `json:"performance_id"`
-	Seats         []TeamSeatInput `json:"seats,omitempty"`
-	Quantity      int             `json:"quantity,omitempty"`
-	DiscountID    uuid.UUID       `json:"discount_id,omitempty"`
+	PerformanceID    uuid.UUID       `json:"performance_id"`
+	Seats            []TeamSeatInput `json:"seats,omitempty"`
+	Quantity         int             `json:"quantity,omitempty"`
+	DiscountID       uuid.UUID       `json:"discount_id,omitempty"`
+	QuotedTotalCents int64           `json:"quoted_total_cents"`
 }
 
 type TeamQuote struct {
@@ -82,6 +83,7 @@ type reservationRequest struct {
 	channel          string
 	memberID         string
 	team             bool
+	quotedTotalCents int64
 }
 
 type pricedSeat struct {
@@ -104,6 +106,7 @@ func teamReservation(team sale.Team, input TeamOrderInput) (reservationRequest, 
 	request := reservationRequest{
 		installID: team.InstallID, pointID: team.Point.ID, performanceID: input.PerformanceID,
 		maxTickets: maxTeamTickets, channel: "team", memberID: team.Member.ID, team: true,
+		quotedTotalCents: input.QuotedTotalCents,
 	}
 	if team.InstallID == uuid.Nil || team.Point.ID == uuid.Nil {
 		return reservationRequest{}, ErrInvalidSelection
@@ -231,6 +234,9 @@ func (s *Service) reserveOrder(ctx context.Context, request reservationRequest) 
 		details, err := s.prepareReservation(ctx, tx, request)
 		if err != nil {
 			return err
+		}
+		if request.team && details.total != request.quotedTotalCents {
+			return ErrTeamQuoteChanged
 		}
 		id, err := uuid.NewRandom()
 		if err != nil {

@@ -56,6 +56,7 @@ func TestTeamOrderQuotesDiscountAndScopesSalesToItsPoint(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &quote); err != nil || quote.TotalCents != 6734 {
 		t.Fatalf("cotización: %d centavos, %v; esperaba 6734", quote.TotalCents, err)
 	}
+	input.QuotedTotalCents = quote.TotalCents
 	response = requestTeam(t, m, http.MethodPost, "/api/team/orders", marshalTeamOrder(t, input))
 	if response.Code != http.StatusCreated {
 		t.Fatalf("proponer en taquilla: HTTP %d, %s", response.Code, response.Body.String())
@@ -117,6 +118,7 @@ func TestTeamOrderQuotesDiscountAndScopesSalesToItsPoint(t *testing.T) {
 		PerformanceID: setup.performanceID,
 		Seats:         []teamSeatRequest{{SeatID: setup.seatIDs[1]}},
 	}
+	otherInput = quoteTeamRequest(t, m, otherInput)
 	response = requestTeam(t, m, http.MethodPost, "/api/team/orders", marshalTeamOrder(t, otherInput))
 	if response.Code != http.StatusCreated {
 		t.Fatalf("segunda venta: HTTP %d, %s", response.Code, response.Body.String())
@@ -133,6 +135,56 @@ func TestTeamOrderQuotesDiscountAndScopesSalesToItsPoint(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &sales); err != nil || len(sales.Sales) != 1 || sales.More ||
 		sales.Sales[0].Folio != orderReply.Folio {
 		t.Fatalf("la taquilla vio ventas de otro QR: %+v, %v", sales, err)
+	}
+}
+
+func TestTeamOrderRejectsAChangedQuoteWithoutReservingSeats(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"1"}, 2500)
+	discountID, err := m.service.saveDiscount(t.Context(), setup.install,
+		DiscountInput{Name: "Estudiante", Percent: 50}, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.core.SignInTeam(&sale.Team{
+		InstallID: setup.install,
+		Point:     sale.Point{ID: uuid.New(), Name: "Taquilla"},
+		Member:    sale.Member{ID: "equipo"},
+	})
+	input := teamOrderRequest{
+		PerformanceID: setup.performanceID,
+		Seats:         []teamSeatRequest{{SeatID: setup.seatIDs[0], DiscountID: discountID}},
+	}
+	response := requestTeam(t, m, http.MethodPost, "/api/team/quote", marshalTeamOrder(t, input))
+	if response.Code != http.StatusOK {
+		t.Fatalf("cotizar pedido: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	var quote TeamQuote
+	if err := json.Unmarshal(response.Body.Bytes(), &quote); err != nil || quote.TotalCents != 1250 {
+		t.Fatalf("cotización original: %+v, %v", quote, err)
+	}
+	input.QuotedTotalCents = quote.TotalCents
+	if _, err := m.service.saveDiscount(t.Context(), setup.install,
+		DiscountInput{Name: "Estudiante", Percent: 25}, discountID); err != nil {
+		t.Fatal(err)
+	}
+
+	response = requestTeam(t, m, http.MethodPost, "/api/team/orders", marshalTeamOrder(t, input))
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), ErrTeamQuoteChanged.Error()) {
+		t.Fatalf("aceptó una cotización vieja: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	var orders, tickets, claims int
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT
+			(SELECT count(*) FROM orders WHERE install_id = $1),
+			(SELECT count(*) FROM tickets WHERE install_id = $1),
+			(SELECT count(*) FROM seat_claims WHERE install_id = $1)`, setup.install).
+		Scan(&orders, &tickets, &claims); err != nil {
+		t.Fatal(err)
+	}
+	if orders != 0 || tickets != 0 || claims != 0 || len(m.core.Proposals()) != 0 {
+		t.Fatalf("la cotización vieja dejó datos: pedidos=%d boletos=%d apartados=%d propuestas=%d",
+			orders, tickets, claims, len(m.core.Proposals()))
 	}
 }
 
@@ -228,6 +280,7 @@ func TestTeamDiscountedOneDollarSeatProposesOneCent(t *testing.T) {
 		PerformanceID: setup.performanceID,
 		Seats:         []teamSeatRequest{{SeatID: setup.seatIDs[0], DiscountID: discountID}},
 	}
+	input = quoteTeamRequest(t, m, input)
 	response := requestTeam(t, m, http.MethodPost, "/api/team/orders", marshalTeamOrder(t, input))
 	if response.Code != http.StatusCreated {
 		t.Fatalf("no propuso el boleto de 1 centavo: HTTP %d, %s", response.Code, response.Body.String())
@@ -293,6 +346,7 @@ func TestTeamAppliesDiscountToGeneralAdmissionQuantity(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &quote); err != nil || quote.TotalCents != 1000 || len(quote.Tickets) != 2 {
 		t.Fatalf("cotización de cupo general: %+v, %v", quote, err)
 	}
+	input.QuotedTotalCents = quote.TotalCents
 	response = requestTeam(t, m, http.MethodPost, "/api/team/orders", marshalTeamOrder(t, input))
 	if response.Code != http.StatusCreated {
 		t.Fatalf("proponer cupo general: HTTP %d, %s", response.Code, response.Body.String())
@@ -397,10 +451,11 @@ func TestTeamMemberIDIsStoredAsOpaqueText(t *testing.T) {
 		InstallID: setup.install,
 		Point:     sale.Point{ID: uuid.New(), Name: "Taquilla"},
 	}
-	if _, err := m.service.ProposeTeam(t.Context(), team, "", TeamOrderInput{
+	input := quotedTeamOrder(t, m.service, team, TeamOrderInput{
 		PerformanceID: setup.performanceID,
 		Seats:         []TeamSeatInput{{SeatID: setup.seatIDs[0]}},
-	}); err != nil {
+	})
+	if _, err := m.service.ProposeTeam(t.Context(), team, "", input); err != nil {
 		t.Fatal(err)
 	}
 	var memberID string
@@ -424,10 +479,11 @@ func TestExpiredTeamProposalIsNotOfferedForResumption(t *testing.T) {
 		Point:     sale.Point{ID: uuid.New(), Name: "Taquilla"},
 		Member:    sale.Member{ID: "equipo"},
 	}
-	reply, err := m.service.ProposeTeam(t.Context(), team, "", TeamOrderInput{
+	input := quotedTeamOrder(t, m.service, team, TeamOrderInput{
 		PerformanceID: setup.performanceID,
 		Seats:         []TeamSeatInput{{SeatID: setup.seatIDs[0]}},
 	})
+	reply, err := m.service.ProposeTeam(t.Context(), team, "", input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,10 +556,11 @@ func TestRejectedTeamProposalReleasesItsSeatClaim(t *testing.T) {
 		Member:    sale.Member{ID: "equipo"},
 	})
 	m.core.Reject("No se pudo preparar la propuesta.")
-	response := requestTeam(t, m, http.MethodPost, "/api/team/orders", marshalTeamOrder(t, teamOrderRequest{
+	input := quoteTeamRequest(t, m, teamOrderRequest{
 		PerformanceID: setup.performanceID,
 		Seats:         []teamSeatRequest{{SeatID: setup.seatIDs[0]}},
-	}))
+	})
+	response := requestTeam(t, m, http.MethodPost, "/api/team/orders", marshalTeamOrder(t, input))
 	if response.Code != http.StatusConflict {
 		t.Fatalf("SALE rechazó la propuesta: HTTP %d, %s", response.Code, response.Body.String())
 	}
@@ -536,10 +593,11 @@ func TestAmbiguousTeamProposalFailureKeepsItsSeatClaim(t *testing.T) {
 		Point:     sale.Point{ID: uuid.New(), Name: "Taquilla"},
 		Member:    sale.Member{ID: "equipo"},
 	}
-	_, err = service.ProposeTeam(t.Context(), team, "", TeamOrderInput{
+	input := quotedTeamOrder(t, service, team, TeamOrderInput{
 		PerformanceID: setup.performanceID,
 		Seats:         []TeamSeatInput{{SeatID: setup.seatIDs[0]}},
 	})
+	_, err = service.ProposeTeam(t.Context(), team, "", input)
 	if err == nil {
 		t.Fatal("aceptó una respuesta ambigua de SALE")
 	}
@@ -568,10 +626,11 @@ type teamSeatRequest struct {
 }
 
 type teamOrderRequest struct {
-	PerformanceID uuid.UUID         `json:"performance_id"`
-	Seats         []teamSeatRequest `json:"seats,omitempty"`
-	Quantity      int               `json:"quantity,omitempty"`
-	DiscountID    uuid.UUID         `json:"discount_id,omitempty"`
+	PerformanceID    uuid.UUID         `json:"performance_id"`
+	Seats            []teamSeatRequest `json:"seats,omitempty"`
+	Quantity         int               `json:"quantity,omitempty"`
+	DiscountID       uuid.UUID         `json:"discount_id,omitempty"`
+	QuotedTotalCents int64             `json:"quoted_total_cents"`
 }
 
 func marshalTeamOrder(t *testing.T, input teamOrderRequest) string {
@@ -589,6 +648,30 @@ func requestTeam(t *testing.T, m butacaModule, method, path, body string) *httpt
 		t.Fatal("no existe el servidor de pruebas")
 	}
 	return m.do(method, path, body)
+}
+
+func quoteTeamRequest(t *testing.T, m butacaModule, input teamOrderRequest) teamOrderRequest {
+	t.Helper()
+	response := requestTeam(t, m, http.MethodPost, "/api/team/quote", marshalTeamOrder(t, input))
+	if response.Code != http.StatusOK {
+		t.Fatalf("cotizar pedido de taquilla: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	var quote TeamQuote
+	if err := json.Unmarshal(response.Body.Bytes(), &quote); err != nil {
+		t.Fatal(err)
+	}
+	input.QuotedTotalCents = quote.TotalCents
+	return input
+}
+
+func quotedTeamOrder(t *testing.T, service *Service, team sale.Team, input TeamOrderInput) TeamOrderInput {
+	t.Helper()
+	quote, err := service.quoteTeam(t.Context(), team, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.QuotedTotalCents = quote.TotalCents
+	return input
 }
 
 func TestTeamSalesReturnFiftyMostRecentAndIndicateMore(t *testing.T) {

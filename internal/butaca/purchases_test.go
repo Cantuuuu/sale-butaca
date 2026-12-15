@@ -489,14 +489,16 @@ func TestProposalIDPersistenceFailureStillReturnsCheckout(t *testing.T) {
 				}
 				proposalID = reply.ProposalID
 			} else {
-				reply, err := m.service.ProposeTeam(t.Context(), sale.Team{
+				team := sale.Team{
 					InstallID: setup.install,
 					Point:     sale.Point{ID: uuid.New(), Name: "Taquilla"},
 					Member:    sale.Member{ID: "equipo"},
-				}, "", TeamOrderInput{
+				}
+				input := quotedTeamOrder(t, m.service, team, TeamOrderInput{
 					PerformanceID: setup.performanceID,
 					Seats:         []TeamSeatInput{{SeatID: setup.seatIDs[0]}},
 				})
+				reply, err := m.service.ProposeTeam(t.Context(), team, "", input)
 				if err != nil {
 					t.Fatal(err)
 				}
