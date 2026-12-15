@@ -6,6 +6,7 @@ let timeZone = "America/Mexico_City";
 let pointName = "";
 let currentPerformance;
 let currentMap;
+let renderedPerformanceID;
 let discounts = [];
 let currentQuote;
 let currentProposalID;
@@ -103,6 +104,10 @@ function renderLegend(rows) {
 }
 
 function renderMap(map) {
+  if (renderedPerformanceID !== currentPerformance?.id) {
+    find("#general-discount").value = "";
+    renderedPerformanceID = currentPerformance?.id;
+  }
   currentMap = map;
   currentQuote = undefined;
   selectedSeats.clear();
