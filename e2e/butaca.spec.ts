@@ -17,10 +17,6 @@ function dateTimeFromNow(hours: number) {
   return `${date.getUTCFullYear()}-${part(date.getUTCMonth() + 1)}-${part(date.getUTCDate())}T${part(date.getUTCHours())}:${part(date.getUTCMinutes())}`;
 }
 
-function futureDateTime() {
-  return dateTimeFromNow(48);
-}
-
 function doorDateTime() {
   return dateTimeFromNow(2);
 }
@@ -291,7 +287,7 @@ test("la taquilla cobra con descuento y registra la venta del QR", async ({
   await panel.getByRole("button", { name: "Agregar obra" }).click();
   await panel.locator("#performance-show").selectOption({ label: showTitle });
   await panel.locator("#performance-hall").selectOption({ label: hallName });
-  await panel.getByLabel("Fecha y hora").fill(futureDateTime());
+  await panel.getByLabel("Fecha y hora").fill(doorDateTime());
   await panel.getByLabel("General, en pesos").fill("100.00");
   await panel.getByRole("button", { name: "Crear función" }).click();
   const ownerPerformance = panel.locator("article.function-card").filter({ hasText: showTitle });
@@ -331,7 +327,13 @@ test("la taquilla cobra con descuento y registra la venta del QR", async ({
     }
     await route.continue();
   });
+  let doorLoadCount = 0;
   await cashier.route("**/api/team/door/performances", async (route) => {
+    doorLoadCount += 1;
+    if (doorLoadCount > 1) {
+      await route.continue();
+      return;
+    }
     await doorLoadGate;
     await route.fulfill({
       status: 503,
@@ -347,6 +349,7 @@ test("la taquilla cobra con descuento y registra la venta del QR", async ({
     releaseSalesLoad();
     await expect(teamPerformance).toBeVisible();
     await expect(team.locator("#door-counter")).toHaveText("Cargando funciones…");
+    await team.locator("#door-tab").click();
   } finally {
     releaseSalesLoad();
     releaseDoorLoad();
@@ -355,9 +358,13 @@ test("la taquilla cobra con descuento y registra la venta del QR", async ({
   await expect(team.locator("#door-counter")).toContainText(
     "No pudimos cargar las funciones de puerta.",
   );
+  await expect(team.locator("#door-retry")).toBeVisible();
   await cashier.unroute("**/api/team/session");
   await cashier.unroute("**/api/team/sales");
+  await team.locator("#door-retry").click();
+  await expect(team.locator("#door-performance")).toContainText(showTitle);
   await cashier.unroute("**/api/team/door/performances");
+  await team.locator("#sales-tab").click();
   await expect(teamPerformance).toBeVisible();
   await teamPerformance.getByRole("button", { name: "Vender boletos" }).click();
   await expect(team.getByRole("heading", { name: showTitle })).toBeVisible();

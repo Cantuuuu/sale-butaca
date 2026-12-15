@@ -14,6 +14,7 @@ let renderedPerformanceID;
 let doorPerformances = [];
 let currentDoorPerformanceID = "";
 let doorPerformancesReady = Promise.resolve();
+let doorLoadFailed = false;
 const admittedByThisCamera = new Map();
 let stopDoorScanner = () => {};
 let doorCameraRequestID = 0;
@@ -48,6 +49,7 @@ function setTeamTab(tab, persist = true) {
   find("#door-panel").hidden = !door;
   if (persist) sessionStorage.setItem(teamTabKey, door ? "door" : "sales");
   if (!door) closeDoorCamera();
+  if (door && doorLoadFailed) loadDoorPerformancesInBackground();
 }
 
 function renderDoorPerformances(performances) {
@@ -137,9 +139,14 @@ async function refreshDoorPerformances() {
 }
 
 function loadDoorPerformancesInBackground() {
+  const retry = find("#door-retry");
+  doorLoadFailed = false;
+  retry.hidden = true;
   find("#door-counter").textContent = "Cargando funciones…";
   doorPerformancesReady = refreshDoorPerformances().catch(() => {
+    doorLoadFailed = true;
     find("#door-counter").textContent = "No pudimos cargar las funciones de puerta.";
+    retry.hidden = false;
   });
 }
 
@@ -548,6 +555,7 @@ async function load() {
 
 find("#sales-tab").addEventListener("click", () => setTeamTab("sales"));
 find("#door-tab").addEventListener("click", () => setTeamTab("door"));
+find("#door-retry").addEventListener("click", loadDoorPerformancesInBackground);
 for (const tab of [find("#sales-tab"), find("#door-tab")]) {
   tab.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
