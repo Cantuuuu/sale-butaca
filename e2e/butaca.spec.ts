@@ -11,10 +11,18 @@ import {
 
 test.use({ trace: "off" });
 
-function futureDateTime() {
-  const date = new Date(Date.now() + 48 * 60 * 60 * 1000);
+function dateTimeFromNow(hours: number) {
+  const date = new Date(Date.now() + hours * 60 * 60 * 1000);
   const part = (value: number) => String(value).padStart(2, "0");
   return `${date.getUTCFullYear()}-${part(date.getUTCMonth() + 1)}-${part(date.getUTCDate())}T${part(date.getUTCHours())}:${part(date.getUTCMinutes())}`;
+}
+
+function futureDateTime() {
+  return dateTimeFromNow(48);
+}
+
+function doorDateTime() {
+  return dateTimeFromNow(2);
 }
 
 async function reopenCustomerScreen(page: Page) {
@@ -87,7 +95,7 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
   await expect(panel.locator("#shows").getByText(showTitle)).toBeVisible();
   await panel.locator("#performance-show").selectOption({ label: showTitle });
   await panel.locator("#performance-hall").selectOption({ label: renamedHall });
-  await panel.getByLabel("Fecha y hora").fill(futureDateTime());
+  await panel.getByLabel("Fecha y hora").fill(doorDateTime());
   await panel.getByLabel("General, en pesos").fill("20.00");
   await panel.getByLabel("Zona 2, en pesos").fill("20.00");
   await panel.getByRole("button", { name: "Crear función" }).click();
@@ -149,6 +157,11 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
     )
     .toBe(2);
   await expect(customerTickets.getByRole("heading", { name: "Tus boletos" })).toBeVisible();
+  const folioText = await customerTickets
+    .locator(".order-card")
+    .getByText(/^Folio /)
+    .innerText();
+  const folio = folioText.replace(/^Folio\s+/, "");
   await expect(customerTickets.locator(".ticket-card p")).toHaveText([
     "Zona 1: General · $20.00",
     "Zona 1: General · $20.00",
@@ -158,6 +171,44 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
     path: ticketScreenshot,
     mask: [customerTickets.getByRole("img", { name: /QR de boleto/ })],
   });
+
+  const doorContext = await browser.newContext();
+  const doorPage = await doorContext.newPage();
+  const door = await openTeamScreen(doorPage, "butaca");
+  await door.getByRole("tab", { name: "Puerta" }).click();
+  const doorPerformanceOption = door
+    .locator("#door-performance option")
+    .filter({ hasText: showTitle });
+  const doorPerformanceID = await doorPerformanceOption.getAttribute("value");
+  if (!doorPerformanceID) throw new Error("No apareció la función para admitir boletos.");
+  await door.locator("#door-performance").selectOption(doorPerformanceID);
+  await expect(door.locator("#door-counter")).toHaveText("Entraron 0 de 2");
+  await door.locator("#door-code").fill(folio);
+  await door.locator("#door-code").press("Enter");
+  await expect(door.locator("#door-tickets .door-ticket-card")).toHaveCount(2);
+  await door.getByRole("button", { name: "Dejar pasar" }).first().click();
+  await expect(door.locator("#door-result")).toHaveText("Pasa: A1, Zona General");
+  await expect(door.locator("#door-counter")).toHaveText("Entraron 1 de 2");
+  await door.locator("#door-panel").screenshot({
+    path: testInfo.outputPath("butaca-puerta-entrada.png"),
+  });
+
+  const secondTicketCode = await customerTickets
+    .locator(".ticket-card")
+    .nth(1)
+    .getAttribute("data-code");
+  if (!secondTicketCode) throw new Error("El segundo boleto no tiene código.");
+  await door.locator("#door-code").fill(secondTicketCode);
+  await door.locator("#door-code").press("Enter");
+  await expect(door.locator("#door-result")).toHaveText("Pasa: A2, Zona General");
+  await expect(door.locator("#door-counter")).toHaveText("Entraron 2 de 2");
+  await door.locator("#door-code").fill(secondTicketCode);
+  await door.locator("#door-code").press("Enter");
+  await expect(door.locator("#door-result")).toContainText(/Ya entró a las \d{2}:\d{2}/);
+  await door.locator("#door-panel").screenshot({
+    path: testInfo.outputPath("butaca-puerta-repetida.png"),
+  });
+  await expectFits(doorPage, "Funciones cercanas");
 
   const otherContext = await browser.newContext();
   const other = await otherContext.newPage();
@@ -174,6 +225,7 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
   await expectFits(page, "Tus boletos");
   await expectFits(owner, "Tu cartelera");
   await ownerContext.close();
+  await doorContext.close();
   await otherContext.close();
 });
 
@@ -365,6 +417,12 @@ test("la taquilla vacía ofrece cobrar de otra forma", async ({ page }) => {
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({ sales: [], more: false }),
+    }),
+  );
+  await page.route("**/api/team/door/performances", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ performances: [] }),
     }),
   );
 

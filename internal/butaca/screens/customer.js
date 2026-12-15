@@ -74,6 +74,7 @@ function renderOrders(orders) {
     const ticketList = add(card, "div", null, "ticket-list");
     for (const ticket of order.tickets ?? []) {
       const ticketCard = add(ticketList, "article", null, "ticket-card");
+      ticketCard.dataset.code = ticket.code;
       add(ticketCard, "h3", ticket.has_seat ? `Butaca ${ticket.label}` : "Pagó sin butaca");
       add(
         ticketCard,

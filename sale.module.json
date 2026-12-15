@@ -9,6 +9,7 @@
   "keywords": ["boletos", "butacas", "teatro", "eventos", "funciones"],
   "business_types": ["events", "education"],
   "screens": { "customer": "/", "team": "/team", "merchant": "/panel" },
+  "camera": { "business": "leer el QR de los boletos en la puerta" },
   "events": { "path": "/events" },
   "stores": [
     "Salas, obras, funciones, precios y descuentos",

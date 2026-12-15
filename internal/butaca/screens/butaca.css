@@ -161,6 +161,84 @@ select {
   gap: 0.5rem;
 }
 
+.team-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.team-tabs [aria-selected="true"] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+
+.door-counter {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.door-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.door-code-field {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.door-code-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.door-camera-controls {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.door-camera-controls video {
+  width: 100%;
+  max-height: 26rem;
+  border-radius: 0.75rem;
+  background: #111;
+  object-fit: contain;
+}
+
+.door-result {
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.75rem;
+  font-size: 1.4rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.door-result.is-success {
+  color: #14532d;
+  background: #dcfce7;
+}
+
+.door-result.is-error {
+  color: #991b1b;
+  background: #fee2e2;
+}
+
+.door-ticket-card {
+  border-top: 1px solid #d6dce5;
+  padding-block: 0.75rem;
+}
+
+.door-ticket-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .folio {
   overflow-wrap: anywhere;
   font-size: 1.8rem;
