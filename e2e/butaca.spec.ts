@@ -151,3 +151,28 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
   await ownerContext.close();
   await otherContext.close();
 });
+
+test("al editar una sala general prepara un mapa de cinco por ocho", async ({ browser }) => {
+  const ownerContext = await browser.newContext();
+  const owner = await ownerContext.newPage();
+  const panel = await openMerchantScreen(owner, "butaca");
+  const hallName = `Cupo ${Date.now()}`;
+
+  await panel.getByLabel("Nombre de la sala").fill(hallName);
+  await panel.locator("#hall-type").selectOption("general");
+  await panel.getByLabel("Lugares disponibles").fill("12");
+  await panel.getByRole("button", { name: "Guardar sala" }).click();
+  await expect(panel.getByRole("heading", { name: hallName })).toBeVisible();
+
+  await panel
+    .locator("#halls article.hall-card")
+    .filter({ hasText: hallName })
+    .getByRole("button", { name: "Editar" })
+    .click();
+  await panel.locator("#hall-type").selectOption("seated");
+  await expect(panel.getByLabel("Filas")).toHaveValue("5");
+  await expect(panel.getByLabel("Lugares por fila")).toHaveValue("8");
+  await expect(panel.getByRole("button", { name: "Fila E, lugar 8, zona 1" })).toBeVisible();
+  await expectFits(owner, "Tu cartelera");
+  await ownerContext.close();
+});

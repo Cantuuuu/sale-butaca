@@ -177,12 +177,17 @@ function editHall(hall) {
     find("#row-count").value = String(gridRows.length);
     find("#seats-per-row").value = String(Math.max(...gridRows.map((row) => row.length), 1));
   } else {
-    gridRows = ["1"];
+    find("#row-count").value = "5";
+    find("#seats-per-row").value = "8";
+    gridRows = [];
+    updateGridSize();
   }
   selectedZone = "1";
   renderZoneTools();
-  renderGrid();
-  renderZoneNames();
+  if (hall.type === "seated") {
+    renderGrid();
+    renderZoneNames();
+  }
   for (const zone of hall.zones) {
     const input = find(`#zone-names input[data-zone="${zone.number}"]`);
     if (input) input.value = zone.name;
