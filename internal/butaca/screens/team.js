@@ -123,7 +123,7 @@ function renderDoorTickets(tickets) {
     button.type = "submit";
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      void checkDoorCode(code.value);
+      void checkDoorCode(code.value, { fromFolioList: true });
     });
   }
 }
@@ -133,8 +133,9 @@ async function refreshDoorPerformances() {
   renderDoorPerformances(result.performances);
 }
 
-async function checkDoorCode(code) {
-  clearDoorResult();
+async function checkDoorCode(code, { fromFolioList = false } = {}) {
+  if (fromFolioList) find("#door-result").hidden = true;
+  else clearDoorResult();
   if (!currentDoorPerformanceID) {
     showDoorResult("Elige una función.", false);
     return;

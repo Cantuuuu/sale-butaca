@@ -196,19 +196,21 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
   await door.getByRole("button", { name: "Dejar pasar" }).first().click();
   await expect(door.locator("#door-result")).toHaveText("Pasa: A1, Zona General");
   await expect(door.locator("#door-counter")).toHaveText("Entraron 1 de 2");
+  await expect(door.locator("#door-tickets .door-ticket-card")).toHaveCount(2);
+  await expect(door.getByRole("button", { name: "Dejar pasar" })).toHaveCount(1);
   await door.locator("#door-panel").screenshot({
     path: testInfo.outputPath("butaca-puerta-entrada.png"),
   });
+
+  await door.getByRole("button", { name: "Dejar pasar" }).click();
+  await expect(door.locator("#door-result")).toHaveText("Pasa: A2, Zona General");
+  await expect(door.locator("#door-counter")).toHaveText("Entraron 2 de 2");
 
   const secondTicketCode = await customerTickets
     .locator(".ticket-card")
     .nth(1)
     .getAttribute("data-code");
   if (!secondTicketCode) throw new Error("El segundo boleto no tiene código.");
-  await door.locator("#door-code").fill(secondTicketCode);
-  await door.locator("#door-code").press("Enter");
-  await expect(door.locator("#door-result")).toHaveText("Pasa: A2, Zona General");
-  await expect(door.locator("#door-counter")).toHaveText("Entraron 2 de 2");
   await door.locator("#door-code").fill(secondTicketCode);
   await door.locator("#door-code").press("Enter");
   await expect(door.locator("#door-result")).toContainText(/Ya entró a las \d{2}:\d{2}/);
