@@ -353,3 +353,26 @@ test("la taquilla cobra con descuento y registra la venta del QR", async ({
   await fitContext.close();
   await customerContext.close();
 });
+
+test("la taquilla vacía ofrece cobrar de otra forma", async ({ page }) => {
+  await page.route("**/api/team/performances", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ performances: [] }),
+    }),
+  );
+  await page.route("**/api/team/sales", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ sales: [], more: false }),
+    }),
+  );
+
+  const team = await openTeamScreen(page, "butaca");
+  await expect(team.locator("#empty-state")).toHaveText(
+    "No hay funciones a la venta. Agrégalas en el panel de Butaca.",
+  );
+  await expect(page.getByText("Armar la cuenta de otra forma")).toBeVisible({
+    timeout: 12_000,
+  });
+});

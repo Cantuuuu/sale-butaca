@@ -41,10 +41,7 @@ function discountOptions(select, selected = "") {
 function renderPerformances(performances) {
   const list = find("#performance-list");
   list.replaceChildren();
-  if (performances.length === 0) {
-    add(list, "p", "Aún no hay funciones a la venta.", "muted");
-    return;
-  }
+  if (performances.length === 0) return;
   for (const performance of performances) {
     const card = add(list, "article", null, "function-card");
     add(card, "h2", performance.show_title);
@@ -274,7 +271,7 @@ async function loadSales() {
   more.hidden = !result.more;
   if ((result.sales ?? []).length === 0) {
     add(list, "p", "Aún no hay ventas en este QR.", "muted");
-    return;
+    return result;
   }
   for (const sale of result.sales) {
     const card = add(list, "article", null, "team-sale-card");
@@ -297,6 +294,7 @@ async function loadSales() {
       continueButton.addEventListener("click", () => continueToPayment(sale.proposal_id));
     }
   }
+  return result;
 }
 
 function refreshSalesInBackground() {
@@ -318,10 +316,15 @@ async function load() {
   ]);
   discounts = discountList.discounts ?? [];
   renderDiscounts();
-  renderPerformances(catalogue.performances ?? []);
+  const performances = catalogue.performances ?? [];
+  renderPerformances(performances);
   find("#sales-section").hidden = false;
   find("#retry").hidden = true;
-  refreshSalesInBackground();
+  const sales = await loadSales();
+  const hasResumableSale = (sales?.sales ?? []).some((sale) => Boolean(sale.proposal_id));
+  const hasWork = performances.length > 0 || hasResumableSale;
+  find("#empty-state").hidden = hasWork;
+  return hasWork;
 }
 
 find("#back-to-performances").addEventListener("click", () => {
@@ -403,8 +406,11 @@ find("#general-discount").addEventListener("change", () => {
 find("#retry").addEventListener("click", () => attempt(load));
 
 async function start() {
-  await attempt(load);
-  ready();
+  let hasWork;
+  await attempt(async () => {
+    hasWork = await load();
+  });
+  if (hasWork !== false) ready();
 }
 
 start();
