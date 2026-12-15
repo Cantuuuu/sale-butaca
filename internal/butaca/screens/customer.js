@@ -46,9 +46,7 @@ function add(parent, tag, text, className) {
 async function loadOrders() {
   const tokens = storedTokens();
   if (tokens.length === 0) return [];
-  const result = await call("POST", `api/my-orders?install_id=${encodeURIComponent(installID)}`, {
-    tokens,
-  });
+  const result = await call("POST", "api/my-orders", { tokens });
   return result.orders ?? [];
 }
 

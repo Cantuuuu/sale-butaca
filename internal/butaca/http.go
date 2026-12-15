@@ -23,7 +23,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /panel", s.showPanel)
 	mux.HandleFunc("GET /api/customer/session", s.sale.AsCustomer(s.log, s.customerSession))
 	mux.HandleFunc("POST /api/orders", s.sale.AsCustomer(s.log, s.createOrder))
-	mux.HandleFunc("POST /api/my-orders", s.handleMyOrders)
+	mux.HandleFunc("POST /api/my-orders", s.sale.AsCustomer(s.log, s.handleMyOrders))
 	mux.HandleFunc("GET /api/public/performances", s.handlePublicPerformances)
 	mux.HandleFunc("GET /api/public/performances/{id}", s.publicMap)
 	mux.HandleFunc("GET /api/panel", s.sale.AsMerchant(s.log, s.handlePanelData))
@@ -227,17 +227,12 @@ func (s *Service) createOrder(w http.ResponseWriter, r *http.Request, customer s
 	sale.Reply(w, http.StatusCreated, reply)
 }
 
-func (s *Service) handleMyOrders(w http.ResponseWriter, r *http.Request) {
-	install, err := sale.InstallID(r)
-	if err != nil {
-		sale.ReplyError(w, http.StatusBadRequest, "No encontramos el comercio.")
-		return
-	}
+func (s *Service) handleMyOrders(w http.ResponseWriter, r *http.Request, customer sale.Customer) {
 	var input MyOrdersInput
 	if !sale.ReadJSON(w, r, &input) {
 		return
 	}
-	orders, err := s.myOrders(r.Context(), install, input.Tokens)
+	orders, err := s.myOrders(r.Context(), customer.InstallID, input.Tokens)
 	if err != nil {
 		s.replyInputError(w, err)
 		return

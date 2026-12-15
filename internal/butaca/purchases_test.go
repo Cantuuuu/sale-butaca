@@ -556,7 +556,7 @@ func TestPaidHallCannotBeEditedButCanBeDuplicated(t *testing.T) {
 	}
 }
 
-func TestMyOrdersDoesNotRevealAnotherInstallationsOrder(t *testing.T) {
+func TestMyOrdersRequiresCustomerAndUsesItsInstallation(t *testing.T) {
 	m := newButacaModule(t)
 	setup := newFixture(t, m, []string{"1"}, 2500)
 	order, err := m.propose(t, setup, setup.seatIDs[0])
@@ -567,9 +567,15 @@ func TestMyOrdersDoesNotRevealAnotherInstallationsOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "/api/my-orders?install_id="+uuid.NewString(), strings.NewReader(string(body)))
-	response := httptest.NewRecorder()
-	m.routes.ServeHTTP(response, request)
+
+	m.core.OpenAsCustomer(nil)
+	response := m.do(http.MethodPost, "/api/my-orders?install_id="+setup.install.String(), string(body))
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("sin sesión customer devolvió HTTP %d", response.Code)
+	}
+
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: uuid.New()})
+	response = m.do(http.MethodPost, "/api/my-orders?install_id="+setup.install.String(), string(body))
 	if response.Code != http.StatusOK {
 		t.Fatalf("my-orders: HTTP %d", response.Code)
 	}
