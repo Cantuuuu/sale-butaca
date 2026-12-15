@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cartelera y boletos</title>
+    <link rel="stylesheet" href="ui/sale.css" />
+    <link rel="stylesheet" href="butaca.css" />
+    <script type="module" src="panel.js"></script>
+  </head>
+  <body class="merchant full" data-sale-origin="{{.SaleOrigin}}">
+    <main>
+      <h1>Tu cartelera</h1>
+      <p id="problem" class="problem" role="alert" hidden></p>
+      <button id="retry" type="button" class="secondary" hidden>Intentar otra vez</button>
+      <section class="card">
+        <h2>Zona horaria</h2>
+        <form id="time-zone-form" class="inline-form">
+          <label>
+            Horarios de tus funciones
+            <select id="time-zone" name="time_zone"></select>
+          </label>
+          <button class="secondary">Guardar</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Salas</h2>
+        <form id="hall-form">
+          <input id="hall-id" name="id" type="hidden" />
+          <label>
+            Nombre de la sala
+            <input id="hall-name" name="name" maxlength="40" required />
+          </label>
+          <label>
+            Tipo de sala
+            <select id="hall-type" name="type">
+              <option value="seated">Con butacas</option>
+              <option value="general">Cupo general</option>
+            </select>
+          </label>
+          <div id="seated-fields">
+            <div class="inline-form">
+              <label>
+                Filas
+                <input id="row-count" type="number" min="1" max="30" value="5" />
+              </label>
+              <label>
+                Lugares por fila
+                <input id="seats-per-row" type="number" min="1" max="40" value="8" />
+              </label>
+            </div>
+            <fieldset>
+              <legend>Pinta las butacas</legend>
+              <div id="zone-tools" class="zone-tools"></div>
+              <div id="grid-editor" class="grid-editor"></div>
+            </fieldset>
+            <div id="zone-names" class="zone-names"></div>
+          </div>
+          <label id="capacity-field" hidden>
+            Lugares disponibles
+            <input id="hall-capacity" type="number" min="1" max="2000" value="100" />
+          </label>
+          <div class="inline-form">
+            <button id="save-hall" class="primary">Guardar sala</button>
+            <button id="cancel-hall-edit" type="button" class="secondary" hidden>Dejar de editar</button>
+          </div>
+        </form>
+        <div id="halls" class="stack"></div>
+      </section>
+      <section class="card">
+        <h2>Obras</h2>
+        <form id="show-form" class="inline-form">
+          <label>
+            Título de la obra
+            <input id="show-title" maxlength="60" required />
+          </label>
+          <button class="secondary">Agregar obra</button>
+        </form>
+        <div id="shows" class="stack"></div>
+      </section>
+      <section class="card">
+        <h2>Funciones</h2>
+        <form id="performance-form">
+          <label>
+            Obra
+            <select id="performance-show" required></select>
+          </label>
+          <label>
+            Sala
+            <select id="performance-hall" required></select>
+          </label>
+          <label>
+            Fecha y hora
+            <input id="starts-at" type="datetime-local" required />
+          </label>
+          <fieldset>
+            <legend>Precio por zona, en pesos</legend>
+            <div id="prices" class="price-fields"></div>
+          </fieldset>
+          <button class="primary">Crear función</button>
+        </form>
+        <div id="performances" class="stack"></div>
+        <section id="sales-detail" class="card" hidden>
+          <h3>Vendidos</h3>
+          <p id="sold-count"></p>
+          <h3>Pagó sin butaca</h3>
+          <div id="needs-seat"></div>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

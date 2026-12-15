@@ -1,18 +1,20 @@
 {
   "$schema": "./kit/contract/schemas/manifest.schema.json",
   "contract": "1",
-  "id": "propina",
-  "name": "Propina",
-  "description": "Tus clientes eligen cuánta propina dejar antes de pagar su cuenta.",
+  "id": "butaca",
+  "name": "Butaca",
+  "description": "Vende boletos con butaca numerada para tus funciones.",
   "icon": "/icon.png",
-  "website": "https://github.com/sale-mx/sale-modulo",
-  "keywords": ["propina", "propinas", "meseros", "servicio", "cuenta"],
-  "business_types": ["restaurants", "beauty", "services"],
-  "screens": { "customer": "/", "team": "/team", "merchant": "/settings" },
+  "website": "https://github.com/Cantuuuu/sale-butaca",
+  "keywords": ["boletos", "butacas", "teatro", "eventos", "funciones"],
+  "business_types": ["events", "education"],
+  "screens": { "customer": "/", "merchant": "/panel" },
   "events": { "path": "/events" },
   "stores": [
-    "Los porcentajes que ofrece cada comercio",
-    "Cuenta y propina de cada pago, sin datos de quien pagó"
+    "Salas, obras, funciones y precios",
+    "Boletos, folios y asistencia sin datos de quien pagó",
+    "Qué persona del equipo vendió o dejó pasar, por su código de SALE",
+    "Nombres que el dueño le pone a su equipo"
   ],
   "external_services": []
 }

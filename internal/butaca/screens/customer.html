@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Boletos con butaca</title>
+    <link rel="stylesheet" href="ui/sale.css" />
+    <link rel="stylesheet" href="butaca.css" />
+    <script src="vendor/zxing-0.21.3.min.js"></script>
+    <script type="module" src="customer.js"></script>
+  </head>
+  <body class="full" data-sale-origin="{{.SaleOrigin}}">
+    <main>
+      <section id="my-orders" class="card" hidden>
+        <h1>Tus boletos</h1>
+        <div id="orders-list"></div>
+      </section>
+      <section id="performance-list">
+        <h1>Funciones a la venta</h1>
+        <div id="performances" class="stack">
+          <p class="muted">Cargando funciones…</p>
+        </div>
+      </section>
+      <section id="seat-selection" class="card" hidden>
+        <button id="back-to-list" type="button" class="secondary">Ver otras funciones</button>
+        <h2 id="performance-title"></h2>
+        <p id="performance-meta" class="muted"></p>
+        <div id="zone-legend" class="zone-legend"></div>
+        <div id="seat-map" class="seat-map" aria-label="Mapa de butacas"></div>
+        <form id="purchase-form">
+          <label id="quantity-label" hidden>
+            Cuántos boletos
+            <input id="quantity" name="quantity" type="number" min="1" max="10" value="1" />
+          </label>
+          <p id="selection-summary" class="muted"></p>
+          <p id="estimated-total" class="total"></p>
+          <button id="purchase-button" class="primary" disabled>Seguir</button>
+        </form>
+      </section>
+      <button id="retry" type="button" class="secondary" hidden>Intentar otra vez</button>
+      <p id="problem" class="problem" role="alert" hidden></p>
+    </main>
+  </body>
+</html>
