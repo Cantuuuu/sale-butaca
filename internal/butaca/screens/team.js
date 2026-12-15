@@ -13,7 +13,7 @@ let currentMap;
 let renderedPerformanceID;
 let doorPerformances = [];
 let currentDoorPerformanceID = "";
-const admittedByThisCamera = new Set();
+const admittedByThisCamera = new Map();
 let stopDoorScanner = () => {};
 let doorCameraRequestID = 0;
 let discounts = [];
@@ -158,7 +158,7 @@ async function checkDoorCode(code, { fromCamera = false, fromFolioList = false }
     }
     if (!result.ticket) return;
     if (fromCamera && currentDoorPerformanceID === performanceID)
-      admittedByThisCamera.add(normalizeDoorCode(code));
+      admittedByThisCamera.set(normalizeDoorCode(code), Date.now());
     showDoorResult(`Pasa: ${result.ticket.label}, Zona ${result.ticket.zone_name}`, true);
     updateDoorTicketState(code);
     await refreshDoorPerformances().catch(() => {});
@@ -183,7 +183,12 @@ async function openDoorCamera(requestID) {
   find("#door-camera-controls").hidden = false;
   const stop = await startScanner(find("#door-camera-view"), {
     onCode: (code) => {
-      if (admittedByThisCamera.has(normalizeDoorCode(code))) return;
+      const normalized = normalizeDoorCode(code);
+      const admittedAt = admittedByThisCamera.get(normalized);
+      if (admittedAt !== undefined) {
+        if (Date.now() - admittedAt < 5000) return;
+        admittedByThisCamera.delete(normalized);
+      }
       void checkDoorCode(code, { fromCamera: true });
     },
     onProblem: (message) => {
