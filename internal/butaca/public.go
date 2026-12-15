@@ -84,6 +84,11 @@ func (s *Service) publicPerformances(ctx context.Context, install uuid.UUID) ([]
 				SELECT count(*)::int
 				FROM seats seat
 				WHERE seat.install_id = p.install_id AND seat.hall_id = p.hall_id AND seat.active
+					AND EXISTS (
+						SELECT 1 FROM prices price
+						WHERE price.install_id = seat.install_id AND price.performance_id = p.id
+							AND price.zone_number = seat.zone_number
+					)
 					AND NOT EXISTS (
 						SELECT 1 FROM seat_claims claim
 						WHERE claim.install_id = seat.install_id AND claim.performance_id = p.id AND claim.seat_id = seat.id
@@ -166,6 +171,11 @@ func (s *Service) performanceMap(ctx context.Context, install, performanceID uui
 			SELECT count(*)::int
 			FROM seats seat
 			WHERE seat.install_id = $1 AND seat.hall_id = $2 AND seat.active
+				AND EXISTS (
+					SELECT 1 FROM prices price
+					WHERE price.install_id = seat.install_id AND price.performance_id = $3
+						AND price.zone_number = seat.zone_number
+				)
 				AND NOT EXISTS (
 					SELECT 1 FROM seat_claims claim
 					WHERE claim.install_id = seat.install_id AND claim.performance_id = $3 AND claim.seat_id = seat.id
@@ -198,6 +208,7 @@ func (s *Service) performanceMap(ctx context.Context, install, performanceID uui
 		if err := seats.Scan(&id, &label, &number, &position, &zone, &available); err != nil {
 			return PerformanceMap{}, fmt.Errorf("leer las butacas: %w", err)
 		}
+		available = available && priceByZone[zone] > 0
 		seatByPosition[fmt.Sprintf("%s:%d", label, position)] = MapCell{
 			SeatID: &id, Label: fmt.Sprintf("%s%d", label, number), Zone: zone, ZoneName: zoneNames[zone],
 			AmountCents: priceByZone[zone], Available: available,

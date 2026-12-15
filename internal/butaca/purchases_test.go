@@ -536,6 +536,72 @@ func TestGeneralAdmissionUsesServerChosenSeats(t *testing.T) {
 	}
 }
 
+func TestPublicAvailabilityExcludesSeatsWithoutAZonePrice(t *testing.T) {
+	m := newButacaModule(t)
+	seated := newFixture(t, m, []string{"12"}, 700)
+	if _, err := m.db.Exec(t.Context(), `
+		DELETE FROM prices WHERE install_id = $1 AND performance_id = $2 AND zone_number = 2`,
+		seated.install, seated.performanceID); err != nil {
+		t.Fatal(err)
+	}
+	seatedMap, err := m.service.performanceMap(t.Context(), seated.install, seated.performanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seatedMap.Available != 1 || len(seatedMap.Rows) != 1 || len(seatedMap.Rows[0].Cells) != 2 {
+		t.Fatalf("disponibilidad del mapa con zona sin precio: %+v", seatedMap)
+	}
+	if !seatedMap.Rows[0].Cells[0].Available || seatedMap.Rows[0].Cells[1].Available {
+		t.Fatal("la butaca de la zona sin precio quedó disponible")
+	}
+	performances, err := m.service.publicPerformances(t.Context(), seated.install)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(performances) != 1 || performances[0].Available != 1 {
+		t.Fatalf("disponibilidad de la cartelera: %+v", performances)
+	}
+
+	install := uuid.New()
+	hallID, err := m.service.saveHall(t.Context(), install, HallInput{
+		Name: "Cupo sin precio", Type: "general", Capacity: 2,
+	}, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	showID, err := m.service.addShow(t.Context(), install, ShowInput{Title: "Función sin precio"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location, err := time.LoadLocation(defaultTimeZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	performanceID, err := m.service.addPerformance(t.Context(), install, PerformanceInput{
+		ShowID: showID, HallID: hallID,
+		StartsAt: time.Now().Add(48 * time.Hour).In(location).Format("2006-01-02T15:04"),
+		Prices:   map[int]int64{1: 700},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `DELETE FROM prices WHERE install_id = $1 AND performance_id = $2`,
+		install, performanceID); err != nil {
+		t.Fatal(err)
+	}
+	generalMap, err := m.service.performanceMap(t.Context(), install, performanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	performances, err = m.service.publicPerformances(t.Context(), install)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if generalMap.Available != 0 || len(performances) != 1 || performances[0].Available != 0 {
+		t.Fatalf("disponibilidad de cupo general sin precio: mapa %+v, cartelera %+v", generalMap, performances)
+	}
+}
+
 func TestPaidHallCannotBeEditedButCanBeDuplicated(t *testing.T) {
 	m := newButacaModule(t)
 	setup := newFixture(t, m, []string{"1"}, 2500)
