@@ -1,5 +1,7 @@
 const saleOrigin = document.body.dataset.saleOrigin;
 const qrFormat = ZXing.BarcodeFormat.QR_CODE;
+const acceptedAt = new Map();
+let lastAcceptedAt;
 
 function isCameraAnswer(event) {
   return (
@@ -27,7 +29,6 @@ export async function startScanner(video, { onCode, onProblem }) {
   let reader;
   let stopped = false;
   let scanTimer;
-  const acceptedAt = new Map();
 
   function stop() {
     if (stopped) return;
@@ -46,11 +47,13 @@ export async function startScanner(video, { onCode, onProblem }) {
     if (stopped || !code) return;
     const now = Date.now();
     const previous = acceptedAt.get(code);
-    if (previous !== undefined && now - previous <= 2000) return;
+    if (previous !== undefined && now - previous < 2000) return;
+    if (lastAcceptedAt !== undefined && now - lastAcceptedAt < 1500) return;
     for (const [acceptedCode, acceptedTime] of acceptedAt) {
-      if (now - acceptedTime > 2000) acceptedAt.delete(acceptedCode);
+      if (now - acceptedTime >= 2000) acceptedAt.delete(acceptedCode);
     }
     acceptedAt.set(code, now);
+    lastAcceptedAt = now;
     navigator.vibrate?.(60);
     onCode(code);
   }
