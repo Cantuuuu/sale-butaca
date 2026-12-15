@@ -12,7 +12,10 @@ import (
 	"modulo/kit/sale"
 )
 
-const maxTeamTickets = 50
+const (
+	maxTeamTickets = 50
+	maxTeamSales   = 50
+)
 
 type TeamSeatInput struct {
 	SeatID     uuid.UUID `json:"seat_id"`
@@ -54,6 +57,11 @@ type TeamSaleView struct {
 	TicketCount int       `json:"ticket_count"`
 	TotalCents  int64     `json:"total_cents"`
 	Status      string    `json:"status"`
+}
+
+type TeamSalesReply struct {
+	Sales []TeamSaleView `json:"sales"`
+	More  bool           `json:"more"`
 }
 
 type TeamDiscountView struct {
@@ -421,17 +429,17 @@ func quoteFromDetails(details reservationDetails) TeamQuote {
 	return quote
 }
 
-func (s *Service) teamSales(ctx context.Context, install, pointID uuid.UUID) ([]TeamSaleView, error) {
+func (s *Service) teamSales(ctx context.Context, install, pointID uuid.UUID) (TeamSalesReply, error) {
 	if install == uuid.Nil || pointID == uuid.Nil {
-		return nil, ErrInvalidSelection
+		return TeamSalesReply{}, ErrInvalidSelection
 	}
 	timeZone, err := s.timeZone(ctx, install)
 	if err != nil {
-		return nil, err
+		return TeamSalesReply{}, err
 	}
 	location, err := time.LoadLocation(timeZone)
 	if err != nil {
-		return nil, fmt.Errorf("cargar la zona horaria: %w", err)
+		return TeamSalesReply{}, fmt.Errorf("cargar la zona horaria: %w", err)
 	}
 	now := time.Now().In(location)
 	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
@@ -455,9 +463,10 @@ func (s *Service) teamSales(ctx context.Context, install, pointID uuid.UUID) ([]
 		JOIN tickets t ON t.install_id = o.install_id AND t.order_id = o.id
 		WHERE o.install_id = $1 AND o.point_id = $2 AND o.created_at >= $3 AND o.created_at < $4
 		GROUP BY o.install_id, o.id, sh.title
-		ORDER BY o.created_at DESC, o.folio`, install, pointID, start, end)
+		ORDER BY o.created_at DESC, o.folio
+		LIMIT 51`, install, pointID, start, end)
 	if err != nil {
-		return nil, fmt.Errorf("leer las ventas del punto: %w", err)
+		return TeamSalesReply{}, fmt.Errorf("leer las ventas del punto: %w", err)
 	}
 	defer rows.Close()
 	var sales []TeamSaleView
@@ -465,14 +474,18 @@ func (s *Service) teamSales(ctx context.Context, install, pointID uuid.UUID) ([]
 		var view TeamSaleView
 		if err := rows.Scan(&view.CreatedAt, &view.Folio, &view.ProposalID, &view.ShowTitle,
 			&view.TicketCount, &view.TotalCents, &view.Status); err != nil {
-			return nil, fmt.Errorf("leer las ventas del punto: %w", err)
+			return TeamSalesReply{}, fmt.Errorf("leer las ventas del punto: %w", err)
 		}
 		sales = append(sales, view)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("leer las ventas del punto: %w", err)
+		return TeamSalesReply{}, fmt.Errorf("leer las ventas del punto: %w", err)
 	}
-	return sales, nil
+	more := len(sales) > maxTeamSales
+	if more {
+		sales = sales[:maxTeamSales]
+	}
+	return TeamSalesReply{Sales: sales, More: more}, nil
 }
 
 func (s *Service) teamDiscounts(ctx context.Context, install uuid.UUID) ([]TeamDiscountView, error) {

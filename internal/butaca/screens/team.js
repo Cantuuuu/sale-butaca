@@ -251,6 +251,8 @@ async function refreshMap() {
 async function loadSales() {
   const requestID = ++salesRequestID;
   const list = find("#today-sales");
+  const more = find("#sales-more");
+  more.hidden = true;
   list.replaceChildren();
   add(list, "p", "Cargando ventas…", "muted");
   let result;
@@ -264,6 +266,7 @@ async function loadSales() {
   }
   if (requestID !== salesRequestID) return;
   list.replaceChildren();
+  more.hidden = !result.more;
   if ((result.sales ?? []).length === 0) {
     add(list, "p", "Aún no hay ventas en este QR.", "muted");
     return;

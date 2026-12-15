@@ -164,7 +164,7 @@ func (s *Service) handleTeamSales(w http.ResponseWriter, r *http.Request, team s
 		s.replyInputError(w, err)
 		return
 	}
-	sale.Reply(w, http.StatusOK, map[string]any{"sales": sales})
+	sale.Reply(w, http.StatusOK, sales)
 }
 
 func (s *Service) handlePanelData(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {

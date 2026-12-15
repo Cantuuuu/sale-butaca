@@ -70,6 +70,7 @@ func TestMigrationBackfillsNeedsSeatOrders(t *testing.T) {
 	m := newButacaModuleWithMigrations(t, legacyMigrations)
 	setup := newFixture(t, m, []string{"1"}, 2500)
 	orderID, paymentID := uuid.New(), uuid.New()
+	ticketID := uuid.New()
 	code, err := newTicketCode()
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +87,7 @@ func TestMigrationBackfillsNeedsSeatOrders(t *testing.T) {
 		INSERT INTO tickets (
 			install_id, id, order_id, performance_id, hall_id, zone_number, price_cents, code
 		) VALUES ($1, $2, $3, $4, $5, 1, 2500, $6)`,
-		setup.install, uuid.New(), orderID, setup.performanceID, setup.hallID, code); err != nil {
+		setup.install, ticketID, orderID, setup.performanceID, setup.hallID, code); err != nil {
 		t.Fatal(err)
 	}
 	if err := sale.Migrate(t.Context(), m.db, migrations.FS); err != nil {
@@ -101,9 +102,15 @@ func TestMigrationBackfillsNeedsSeatOrders(t *testing.T) {
 	if status != "paid" || !needsSeat {
 		t.Fatalf("migró status=%q, needs_seat=%t", status, needsSeat)
 	}
+	var basePrice int64
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT base_price_cents FROM tickets WHERE install_id = $1 AND id = $2`,
+		setup.install, ticketID).Scan(&basePrice); err != nil || basePrice != 2500 {
+		t.Fatalf("migró el precio base=%d: %v", basePrice, err)
+	}
 }
 
-func TestLegacyTicketInsertDerivesBasePriceFromTicketPrice(t *testing.T) {
+func TestTicketInsertStoresExplicitBasePrice(t *testing.T) {
 	m := newButacaModule(t)
 	setup := newFixture(t, m, []string{"11"}, 2500)
 	order, err := m.propose(t, setup, setup.seatIDs[0])
@@ -116,8 +123,9 @@ func TestLegacyTicketInsertDerivesBasePriceFromTicketPrice(t *testing.T) {
 	}
 	if _, err := m.db.Exec(t.Context(), `
 		INSERT INTO tickets (
-			install_id, id, order_id, performance_id, hall_id, seat_id, zone_number, price_cents, code
-		) VALUES ($1, $2, $3, $4, $5, $6, 1, 2500, $7)`,
+			install_id, id, order_id, performance_id, hall_id, seat_id, zone_number,
+			base_price_cents, price_cents, code
+		) VALUES ($1, $2, $3, $4, $5, $6, 1, 2500, 2500, $7)`,
 		setup.install, uuid.New(), order.OrderID, setup.performanceID, setup.hallID, setup.seatIDs[1], code); err != nil {
 		t.Fatal(err)
 	}
@@ -125,11 +133,11 @@ func TestLegacyTicketInsertDerivesBasePriceFromTicketPrice(t *testing.T) {
 	if err := m.db.QueryRow(t.Context(), `
 		SELECT base_price_cents FROM tickets WHERE install_id = $1 AND code = $2`,
 		setup.install, code).Scan(&basePrice); err != nil || basePrice != 2500 {
-		t.Fatalf("precio base de un boleto de la versión anterior: %d, %v", basePrice, err)
+		t.Fatalf("precio base explícito: %d, %v", basePrice, err)
 	}
 }
 
-func TestLegacyNeedsSeatUpdateIsNormalized(t *testing.T) {
+func TestNeedsSeatStateIsStoredExplicitly(t *testing.T) {
 	m := newButacaModule(t)
 	setup := newFixture(t, m, []string{"1"}, 2500)
 	order, err := m.propose(t, setup, setup.seatIDs[0])
@@ -137,7 +145,7 @@ func TestLegacyNeedsSeatUpdateIsNormalized(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := m.db.Exec(t.Context(), `
-		UPDATE orders SET status = 'needs_seat', paid_amount_cents = 1, payment_id = $3, paid_at = now()
+		UPDATE orders SET status = 'paid', needs_seat = true, paid_amount_cents = 1, payment_id = $3, paid_at = now()
 		WHERE install_id = $1 AND id = $2`,
 		setup.install, order.OrderID, uuid.New()); err != nil {
 		t.Fatal(err)
@@ -147,7 +155,7 @@ func TestLegacyNeedsSeatUpdateIsNormalized(t *testing.T) {
 	if err := m.db.QueryRow(t.Context(), `
 		SELECT status, needs_seat FROM orders WHERE install_id = $1 AND id = $2`,
 		setup.install, order.OrderID).Scan(&status, &needsSeat); err != nil || status != "paid" || !needsSeat {
-		t.Fatalf("no adaptó el pedido de la versión anterior: status=%q needs_seat=%t, %v", status, needsSeat, err)
+		t.Fatalf("no guardó explícitamente el pedido sin butaca: status=%q needs_seat=%t, %v", status, needsSeat, err)
 	}
 }
 

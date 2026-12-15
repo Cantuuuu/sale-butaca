@@ -100,16 +100,8 @@ func TestTeamOrderQuotesDiscountAndScopesSalesToItsPoint(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("ventas de hoy: HTTP %d, %s", response.Code, response.Body.String())
 	}
-	var sales struct {
-		Sales []struct {
-			Folio       string `json:"folio"`
-			ProposalID  string `json:"proposal_id"`
-			TotalCents  int64  `json:"total_cents"`
-			Status      string `json:"status"`
-			TicketCount int    `json:"ticket_count"`
-		} `json:"sales"`
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &sales); err != nil || len(sales.Sales) != 1 ||
+	var sales TeamSalesReply
+	if err := json.Unmarshal(response.Body.Bytes(), &sales); err != nil || len(sales.Sales) != 1 || sales.More ||
 		sales.Sales[0].Folio != orderReply.Folio || sales.Sales[0].TotalCents != 6734 ||
 		sales.Sales[0].ProposalID != orderReply.ProposalID || sales.Sales[0].Status != "held" ||
 		sales.Sales[0].TicketCount != 1 {
@@ -138,7 +130,7 @@ func TestTeamOrderQuotesDiscountAndScopesSalesToItsPoint(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("ventas del primer punto: HTTP %d", response.Code)
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &sales); err != nil || len(sales.Sales) != 1 ||
+	if err := json.Unmarshal(response.Body.Bytes(), &sales); err != nil || len(sales.Sales) != 1 || sales.More ||
 		sales.Sales[0].Folio != orderReply.Folio {
 		t.Fatalf("la taquilla vio ventas de otro QR: %+v, %v", sales, err)
 	}
@@ -390,10 +382,10 @@ func TestTeamSalesDoNotExposeCustomerProposalsForResumption(t *testing.T) {
 	}
 
 	sales, err := m.service.teamSales(t.Context(), setup.install, point.ID)
-	if err != nil || len(sales) != 1 {
-		t.Fatalf("ventas del punto: %d, %v", len(sales), err)
+	if err != nil || len(sales.Sales) != 1 || sales.More {
+		t.Fatalf("ventas del punto: %+v, %v", sales, err)
 	}
-	if sales[0].ProposalID != "" {
+	if sales.Sales[0].ProposalID != "" {
 		t.Fatal("la taquilla recibió una propuesta creada desde customer para reanudarla")
 	}
 }
@@ -446,12 +438,12 @@ func TestExpiredTeamProposalIsNotOfferedForResumption(t *testing.T) {
 		t.Fatal(err)
 	}
 	sales, err := m.service.teamSales(t.Context(), setup.install, team.Point.ID)
-	if err != nil || len(sales) != 1 || sales[0].ProposalID == "" {
+	if err != nil || len(sales.Sales) != 1 || sales.More || sales.Sales[0].ProposalID == "" {
 		t.Fatalf("no ofreció una propuesta vigente: %+v, %v", sales, err)
 	}
 	m.expireClaim(t, setup, orderID)
 	sales, err = m.service.teamSales(t.Context(), setup.install, team.Point.ID)
-	if err != nil || len(sales) != 1 || sales[0].ProposalID != "" {
+	if err != nil || len(sales.Sales) != 1 || sales.More || sales.Sales[0].ProposalID != "" {
 		t.Fatalf("ofreció reanudar una propuesta sin apartado vigente: %+v, %v", sales, err)
 	}
 }
@@ -597,4 +589,70 @@ func requestTeam(t *testing.T, m butacaModule, method, path, body string) *httpt
 		t.Fatal("no existe el servidor de pruebas")
 	}
 	return m.do(method, path, body)
+}
+
+func TestTeamSalesReturnFiftyMostRecentAndIndicateMore(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"1"}, 2500)
+	pointID := uuid.New()
+	location, err := time.LoadLocation(defaultTimeZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(location)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
+	folios := make([]string, 51)
+	for i := range folios {
+		orderID := uuid.New()
+		folios[i], err = newFolio()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, proof, err := newOrderToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.db.Exec(t.Context(), `
+			INSERT INTO orders (
+				install_id, id, performance_id, hall_id, channel, point_id, total_cents,
+				folio, order_token_hash, created_at
+			) VALUES ($1, $2, $3, $4, 'team', $5, 2500, $6, $7, $8)`,
+			setup.install, orderID, setup.performanceID, setup.hallID, pointID,
+			folios[i], proof[:], start.Add(time.Duration(i+1)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		code, err := newTicketCode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.db.Exec(t.Context(), `
+			INSERT INTO tickets (
+				install_id, id, order_id, performance_id, hall_id, seat_id, zone_number,
+				base_price_cents, price_cents, code
+			) VALUES ($1, $2, $3, $4, $5, $6, 1, 2500, 2500, $7)`,
+			setup.install, uuid.New(), orderID, setup.performanceID, setup.hallID,
+			setup.seatIDs[0], code); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.core.SignInTeam(&sale.Team{
+		InstallID: setup.install,
+		Point:     sale.Point{ID: pointID, Name: "Taquilla"},
+		Member:    sale.Member{ID: "equipo"},
+	})
+	response := requestTeam(t, m, http.MethodGet, "/api/team/sales", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("ventas de taquilla: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	var result struct {
+		Sales []TeamSaleView `json:"sales"`
+		More  bool           `json:"more"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Sales) != 50 || !result.More ||
+		result.Sales[0].Folio != folios[50] || result.Sales[49].Folio != folios[1] {
+		t.Fatalf("lista de ventas: cantidad=%d, hay más=%t", len(result.Sales), result.More)
+	}
 }

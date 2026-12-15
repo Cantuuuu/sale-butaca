@@ -25,17 +25,6 @@ CREATE TABLE discounts (
 
 ALTER TABLE tickets ADD COLUMN base_price_cents bigint;
 UPDATE tickets SET base_price_cents = price_cents;
--- +goose StatementBegin
-CREATE FUNCTION set_ticket_base_price_compatibility() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    NEW.base_price_cents := coalesce(NEW.base_price_cents, NEW.price_cents);
-    RETURN NEW;
-END;
-$$;
--- +goose StatementEnd
-CREATE TRIGGER tickets_base_price_compatibility
-    BEFORE INSERT ON tickets
-    FOR EACH ROW EXECUTE FUNCTION set_ticket_base_price_compatibility();
 ALTER TABLE tickets ALTER COLUMN base_price_cents SET NOT NULL;
 ALTER TABLE tickets ADD CONSTRAINT tickets_base_price_cents_check CHECK (base_price_cents BETWEEN 100 AND 5000000);
 ALTER TABLE tickets ADD COLUMN discount_id uuid;
@@ -52,32 +41,12 @@ ALTER TABLE tickets ADD CONSTRAINT tickets_discount_snapshot_check CHECK (
         AND char_length(discount_name) BETWEEN 1 AND 20 AND discount_percent BETWEEN 1 AND 99)
 );
 
--- +goose StatementBegin
-CREATE FUNCTION normalize_legacy_needs_seat() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.status = 'needs_seat' THEN
-        NEW.status := 'paid';
-        NEW.needs_seat := true;
-    END IF;
-    RETURN NEW;
-END;
-$$;
--- +goose StatementEnd
-CREATE TRIGGER orders_legacy_needs_seat_compatibility
-    BEFORE UPDATE OF status ON orders
-    FOR EACH ROW WHEN (NEW.status = 'needs_seat')
-    EXECUTE FUNCTION normalize_legacy_needs_seat();
-
 -- +goose Down
-DROP TRIGGER orders_legacy_needs_seat_compatibility ON orders;
-DROP FUNCTION normalize_legacy_needs_seat();
 ALTER TABLE tickets DROP CONSTRAINT tickets_discount_snapshot_check;
 ALTER TABLE tickets DROP CONSTRAINT tickets_discount_fk;
 ALTER TABLE tickets DROP CONSTRAINT tickets_discount_percent_check;
 ALTER TABLE tickets DROP CONSTRAINT tickets_price_cents_check;
 ALTER TABLE tickets DROP CONSTRAINT tickets_base_price_cents_check;
-DROP TRIGGER tickets_base_price_compatibility ON tickets;
-DROP FUNCTION set_ticket_base_price_compatibility();
 ALTER TABLE tickets DROP COLUMN base_price_cents;
 ALTER TABLE tickets DROP COLUMN discount_id;
 ALTER TABLE tickets DROP COLUMN discount_name;
