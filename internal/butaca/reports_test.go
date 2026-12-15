@@ -472,6 +472,85 @@ func TestCancelledPerformanceCannotBeReassigned(t *testing.T) {
 	}
 }
 
+func TestRequestRefundReleasesAssignedSeatFromPublicMap(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"1122"}, 2500)
+	order, err := m.propose(t, setup, setup.seatIDs[0], setup.seatIDs[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ticketIDs []uuid.UUID
+	rows, err := m.db.Query(t.Context(), `
+		SELECT id FROM tickets WHERE install_id = $1 AND order_id = $2 ORDER BY id`,
+		setup.install, order.OrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		ticketIDs = append(ticketIDs, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		t.Fatal(err)
+	}
+	rows.Close()
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE orders SET status = 'paid', needs_seat = true, paid_amount_cents = 1,
+			payment_id = $3, paid_at = now()
+		WHERE install_id = $1 AND id = $2`, setup.install, order.OrderID, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE tickets SET seat_id = NULL
+		WHERE install_id = $1 AND order_id = $2`, setup.install, order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		DELETE FROM seat_claims WHERE install_id = $1 AND order_id = $2`, setup.install, order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	m.core.SignIn(&sale.Merchant{InstallID: setup.install})
+	response := m.do(http.MethodPost, "/api/panel/tickets/"+ticketIDs[0].String()+"/seat",
+		`{"seat_id":"`+setup.seatIDs[2].String()+`"}`)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("asignar la primera butaca: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	if available := publicSeatAvailable(t, m, setup.install, setup.performanceID, setup.seatIDs[2]); available {
+		t.Fatal("la butaca asignada siguió libre antes de pedir devolución")
+	}
+	response = m.do(http.MethodPost, "/api/panel/orders/"+order.OrderID.String()+"/refund-request", "")
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("pedir devolución: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	if available := publicSeatAvailable(t, m, setup.install, setup.performanceID, setup.seatIDs[2]); !available {
+		t.Fatal("la butaca asignada siguió ocupada después de pedir devolución")
+	}
+}
+
+func publicSeatAvailable(t *testing.T, m butacaModule, install, performance, seat uuid.UUID) bool {
+	t.Helper()
+	response := m.do(http.MethodGet,
+		"/api/public/performances/"+performance.String()+"?install_id="+install.String(), "")
+	var view PerformanceMap
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil {
+		t.Fatalf("leer el mapa público: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	for _, row := range view.Rows {
+		for _, cell := range row.Cells {
+			if cell.SeatID != nil && *cell.SeatID == seat {
+				return cell.Available
+			}
+		}
+	}
+	t.Fatalf("la butaca %s no apareció en el mapa", seat)
+	return false
+}
+
 func (m butacaModule) settleReportOrder(
 	t *testing.T,
 	install, order uuid.UUID,

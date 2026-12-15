@@ -312,17 +312,33 @@ func (s *Service) markRefunded(ctx context.Context, install, order uuid.UUID) er
 }
 
 func (s *Service) requestRefund(ctx context.Context, install, order uuid.UUID) error {
-	tag, err := s.db.Exec(ctx, `
-		UPDATE orders SET refund_requested = true
-		WHERE install_id = $1 AND id = $2 AND status IN ('paid', 'outside') AND needs_seat`,
-		install, order)
-	if err != nil {
-		return fmt.Errorf("pedir la devolución: %w", err)
-	}
-	if tag.RowsAffected() > 0 {
+	notEligible := false
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE orders SET refund_requested = true
+			WHERE install_id = $1 AND id = $2 AND status IN ('paid', 'outside') AND needs_seat`,
+			install, order)
+		if err != nil {
+			return fmt.Errorf("pedir la devolución: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			notEligible = true
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM seat_claims WHERE install_id = $1 AND order_id = $2`,
+			install, order); err != nil {
+			return fmt.Errorf("liberar butacas de la devolución: %w", err)
+		}
 		return nil
+	})
+	if err != nil {
+		return err
 	}
-	return s.refundEligibilityError(ctx, install, order)
+	if notEligible {
+		return s.refundEligibilityError(ctx, install, order)
+	}
+	return nil
 }
 
 func (s *Service) refundEligibilityError(ctx context.Context, install, order uuid.UUID) error {
