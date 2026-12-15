@@ -13,7 +13,7 @@ import (
 
 func TestButacaSchemaInstalled(t *testing.T) {
 	db := saletest.DB(t, migrations.FS)
-	for _, table := range []string{"halls", "zones", "seats", "shows", "performances", "prices", "orders", "tickets", "seat_claims", "points", "settings"} {
+	for _, table := range []string{"halls", "zones", "seats", "shows", "performances", "prices", "orders", "tickets", "seat_claims", "points", "settings", "discounts"} {
 		var found bool
 		if err := db.QueryRow(t.Context(), "SELECT to_regclass($1) IS NOT NULL", table).Scan(&found); err != nil {
 			t.Fatalf("%s: %v", table, err)
@@ -49,6 +49,9 @@ func TestConceptFitsSaleAndKeepsFolio(t *testing.T) {
 }
 
 func TestOrderTotalUsesIntegerCentsAndCaps(t *testing.T) {
+	if got, err := totalCents([]int64{1}); err != nil || got != 1 {
+		t.Fatalf("%d, %v; esperaba 1 centavo", got, err)
+	}
 	if got, err := totalCents([]int64{125, 275}); err != nil || got != 400 {
 		t.Fatalf("%d, %v; esperaba 400 centavos", got, err)
 	}

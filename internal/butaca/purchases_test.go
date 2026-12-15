@@ -3,12 +3,14 @@ package butaca
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,12 +43,112 @@ func (m butacaModule) do(method, path, body string) *httptest.ResponseRecorder {
 
 func newButacaModule(t *testing.T) butacaModule {
 	t.Helper()
-	db, core := saletest.DB(t, migrations.FS), saletest.NewCore(t)
-	origins := sale.Origins{Customer: "https://sale.example", Merchant: "https://negocio.example"}
+	return newButacaModuleWithMigrations(t, migrations.FS)
+}
+
+func newButacaModuleWithMigrations(t *testing.T, migrationFS fs.FS) butacaModule {
+	t.Helper()
+	db, core := saletest.DB(t, migrationFS), saletest.NewCore(t)
+	origins := sale.Origins{
+		Customer: "https://sale.example", Merchant: "https://negocio.example", Team: "https://cobros.example",
+	}
 	service := New(db, core.Client(t, "butaca"), origins, slog.New(slog.DiscardHandler))
 	routes := http.NewServeMux()
 	service.Routes(routes)
 	return butacaModule{db: db, core: core, service: service, routes: routes}
+}
+
+func TestMigrationBackfillsNeedsSeatOrders(t *testing.T) {
+	legacyMigrations := fstest.MapFS{}
+	for _, name := range []string{"00001_eventos.sql", "00002_butaca.sql"} {
+		data, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacyMigrations[name] = &fstest.MapFile{Data: data}
+	}
+	m := newButacaModuleWithMigrations(t, legacyMigrations)
+	setup := newFixture(t, m, []string{"1"}, 2500)
+	orderID, paymentID := uuid.New(), uuid.New()
+	code, err := newTicketCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		INSERT INTO orders (
+			install_id, id, performance_id, hall_id, total_cents, status,
+			paid_amount_cents, payment_id, paid_at, folio, order_token_hash
+		) VALUES ($1, $2, $3, $4, 2500, 'needs_seat', 1, $5, now(), 'ABC234', $6)`,
+		setup.install, orderID, setup.performanceID, setup.hallID, paymentID, make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		INSERT INTO tickets (
+			install_id, id, order_id, performance_id, hall_id, zone_number, price_cents, code
+		) VALUES ($1, $2, $3, $4, $5, 1, 2500, $6)`,
+		setup.install, uuid.New(), orderID, setup.performanceID, setup.hallID, code); err != nil {
+		t.Fatal(err)
+	}
+	if err := sale.Migrate(t.Context(), m.db, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var needsSeat bool
+	if err := m.db.QueryRow(t.Context(), `SELECT status, needs_seat FROM orders WHERE install_id = $1 AND id = $2`,
+		setup.install, orderID).Scan(&status, &needsSeat); err != nil {
+		t.Fatal(err)
+	}
+	if status != "paid" || !needsSeat {
+		t.Fatalf("migró status=%q, needs_seat=%t", status, needsSeat)
+	}
+}
+
+func TestLegacyTicketInsertDerivesBasePriceFromTicketPrice(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"11"}, 2500)
+	order, err := m.propose(t, setup, setup.seatIDs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := newTicketCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		INSERT INTO tickets (
+			install_id, id, order_id, performance_id, hall_id, seat_id, zone_number, price_cents, code
+		) VALUES ($1, $2, $3, $4, $5, $6, 1, 2500, $7)`,
+		setup.install, uuid.New(), order.OrderID, setup.performanceID, setup.hallID, setup.seatIDs[1], code); err != nil {
+		t.Fatal(err)
+	}
+	var basePrice int64
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT base_price_cents FROM tickets WHERE install_id = $1 AND code = $2`,
+		setup.install, code).Scan(&basePrice); err != nil || basePrice != 2500 {
+		t.Fatalf("precio base de un boleto de la versión anterior: %d, %v", basePrice, err)
+	}
+}
+
+func TestLegacyNeedsSeatUpdateIsNormalized(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"1"}, 2500)
+	order, err := m.propose(t, setup, setup.seatIDs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE orders SET status = 'needs_seat', paid_amount_cents = 1, payment_id = $3, paid_at = now()
+		WHERE install_id = $1 AND id = $2`,
+		setup.install, order.OrderID, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var needsSeat bool
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT status, needs_seat FROM orders WHERE install_id = $1 AND id = $2`,
+		setup.install, order.OrderID).Scan(&status, &needsSeat); err != nil || status != "paid" || !needsSeat {
+		t.Fatalf("no adaptó el pedido de la versión anterior: status=%q needs_seat=%t, %v", status, needsSeat, err)
+	}
 }
 
 func newFixture(t *testing.T, m butacaModule, rows []string, price int64) fixture {
@@ -119,7 +221,10 @@ func (m butacaModule) propose(t *testing.T, setup fixture, seats ...uuid.UUID) (
 func (m butacaModule) receiver(t *testing.T) http.Handler {
 	t.Helper()
 	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "butaca", saletest.Secret,
-		sale.Handlers{sale.PaymentPaid: MarkPaid})
+		sale.Handlers{
+			sale.PaymentPaid:         MarkPaid,
+			"payment.closed_outside": MarkClosedOutside,
+		})
 	if err != nil {
 		t.Fatalf("crear receptor: %v", err)
 	}
@@ -151,7 +256,7 @@ func (m butacaModule) expireClaim(t *testing.T, setup fixture, order uuid.UUID) 
 
 func TestScreensRenderWithoutAPrivateSession(t *testing.T) {
 	m := newButacaModule(t)
-	for _, path := range []string{"/", "/panel"} {
+	for _, path := range []string{"/", "/panel", "/team"} {
 		if response := m.do(http.MethodGet, path, ""); response.Code != http.StatusOK {
 			t.Errorf("%s: HTTP %d", path, response.Code)
 		}
@@ -196,6 +301,11 @@ func TestInvalidSelectionsAreClientErrors(t *testing.T) {
 			name:    "ninguna selección",
 			install: setup.install,
 			input:   PurchaseInput{PerformanceID: setup.performanceID},
+		},
+		{
+			name:    "cantidad negativa",
+			install: setup.install,
+			input:   PurchaseInput{PerformanceID: setup.performanceID, Quantity: -1},
 		},
 		{
 			name:    "cantidad en sala con butacas",
@@ -344,6 +454,60 @@ func TestSaleRejectionReleasesTheSeatClaim(t *testing.T) {
 	}
 }
 
+func TestProposalIDPersistenceFailureStillReturnsCheckout(t *testing.T) {
+	for _, screen := range []string{"customer", "team"} {
+		t.Run(screen, func(t *testing.T) {
+			m := newButacaModule(t)
+			setup := newFixture(t, m, []string{"1"}, 2500)
+			if _, err := m.db.Exec(t.Context(), `
+				CREATE FUNCTION reject_proposal_id_update() RETURNS trigger
+				LANGUAGE plpgsql AS $$
+				BEGIN
+					RAISE EXCEPTION 'proposal persistence unavailable';
+				END;
+				$$;
+				CREATE TRIGGER reject_proposal_id_update
+				BEFORE UPDATE OF proposal_id ON orders
+				FOR EACH ROW WHEN (NEW.proposal_id IS DISTINCT FROM OLD.proposal_id)
+				EXECUTE FUNCTION reject_proposal_id_update();`); err != nil {
+				t.Fatal(err)
+			}
+
+			var proposalID string
+			if screen == "customer" {
+				reply, err := m.propose(t, setup, setup.seatIDs[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				proposalID = reply.ProposalID
+			} else {
+				reply, err := m.service.ProposeTeam(t.Context(), sale.Team{
+					InstallID: setup.install,
+					Point:     sale.Point{ID: uuid.New(), Name: "Taquilla"},
+					Member:    sale.Member{ID: "equipo"},
+				}, "", TeamOrderInput{
+					PerformanceID: setup.performanceID,
+					Seats:         []TeamSeatInput{{SeatID: setup.seatIDs[0]}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				proposalID = reply.ProposalID
+			}
+			if proposalID == "" || len(m.core.Proposals()) != 1 {
+				t.Fatal("no devolvió la propuesta aceptada por SALE")
+			}
+			var orders, claims int
+			if err := m.db.QueryRow(t.Context(), `
+				SELECT (SELECT count(*) FROM orders WHERE install_id = $1),
+					(SELECT count(*) FROM seat_claims WHERE install_id = $1)`,
+				setup.install).Scan(&orders, &claims); err != nil || orders != 1 || claims != 1 {
+				t.Fatalf("pedido aceptado por SALE: pedidos=%d apartados=%d, %v", orders, claims, err)
+			}
+		})
+	}
+}
+
 func TestLatePaymentReclaimsFreeSeatOrMarksNeedsSeat(t *testing.T) {
 	t.Run("libre", func(t *testing.T) {
 		m := newButacaModule(t)
@@ -393,11 +557,12 @@ func TestLatePaymentReclaimsFreeSeatOrMarksNeedsSeat(t *testing.T) {
 		}
 		m.paid(t, m.receiver(t), "event-occupied", setup.install, first.OrderID, nil)
 		var firstStatus string
+		var firstNeedsSeat bool
 		var firstHasSeat bool
 		if err := m.db.QueryRow(t.Context(), `
-			SELECT o.status, t.seat_id IS NOT NULL
+			SELECT o.status, o.needs_seat, t.seat_id IS NOT NULL
 			FROM orders o JOIN tickets t ON t.install_id = o.install_id AND t.order_id = o.id
-			WHERE o.install_id = $1 AND o.id = $2`, setup.install, first.OrderID).Scan(&firstStatus, &firstHasSeat); err != nil {
+			WHERE o.install_id = $1 AND o.id = $2`, setup.install, first.OrderID).Scan(&firstStatus, &firstNeedsSeat, &firstHasSeat); err != nil {
 			t.Fatal(err)
 		}
 		var claimOwner uuid.UUID
@@ -407,7 +572,7 @@ func TestLatePaymentReclaimsFreeSeatOrMarksNeedsSeat(t *testing.T) {
 			setup.install, setup.performanceID, setup.seatIDs[0]).Scan(&claimOwner); err != nil {
 			t.Fatal(err)
 		}
-		if firstStatus != "needs_seat" || firstHasSeat || claimOwner != second.OrderID {
+		if firstStatus != "paid" || !firstNeedsSeat || firstHasSeat || claimOwner != second.OrderID {
 			t.Fatal("el pago tardío desplazó la compra vigente")
 		}
 	})
@@ -585,8 +750,15 @@ func TestPublicAvailabilityExcludesSeatsWithoutAZonePrice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.db.Exec(t.Context(), `DELETE FROM prices WHERE install_id = $1 AND performance_id = $2`,
-		install, performanceID); err != nil {
+	if _, err := m.db.Exec(t.Context(),
+		`INSERT INTO zones (install_id, hall_id, zone_number, name) VALUES ($1, $2, 2, 'Zona 2')`,
+		install, hallID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE seats SET zone_number = 2
+		WHERE install_id = $1 AND hall_id = $2 AND seat_number = 2`,
+		install, hallID); err != nil {
 		t.Fatal(err)
 	}
 	generalMap, err := m.service.performanceMap(t.Context(), install, performanceID)
@@ -597,8 +769,18 @@ func TestPublicAvailabilityExcludesSeatsWithoutAZonePrice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if generalMap.Available != 0 || len(performances) != 1 || performances[0].Available != 0 {
-		t.Fatalf("disponibilidad de cupo general sin precio: mapa %+v, cartelera %+v", generalMap, performances)
+	if generalMap.Available != 1 || len(performances) != 1 || performances[0].Available != 1 {
+		t.Fatalf("disponibilidad de cupo general con una zona sin precio: mapa %+v, cartelera %+v", generalMap, performances)
+	}
+	if _, err := m.service.Propose(t.Context(), sale.Customer{InstallID: install}, "", PurchaseInput{
+		PerformanceID: performanceID, Quantity: 2,
+	}); !errors.Is(err, ErrSeatUnavailable) {
+		t.Fatalf("cupo general eligió lugares sin precio: %v", err)
+	}
+	if _, err := m.service.Propose(t.Context(), sale.Customer{InstallID: install}, "", PurchaseInput{
+		PerformanceID: performanceID, Quantity: 1,
+	}); err != nil {
+		t.Fatalf("no pudo vender el lugar con precio: %v", err)
 	}
 }
 

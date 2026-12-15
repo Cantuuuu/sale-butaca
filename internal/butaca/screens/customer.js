@@ -7,6 +7,13 @@ const selectedSeats = new Set();
 let timeZone = "America/Mexico_City";
 let currentPerformance;
 let currentMap;
+let readySent = false;
+
+function notifyReady() {
+  if (readySent) return;
+  readySent = true;
+  ready();
+}
 
 function storedTokens() {
   try {
@@ -73,6 +80,9 @@ function renderOrders(orders) {
         "p",
         `Zona ${ticket.zone}: ${ticket.zone_name} · ${pesos(ticket.price_cents)}`,
       );
+      if (ticket.discount_percent > 0) {
+        add(ticketCard, "p", `Descuento ${ticket.discount_name} · ${ticket.discount_percent}%`);
+      }
       const svg = new ZXing.BrowserQRCodeSvgWriter().write(ticket.code, 180, 180);
       svg.setAttribute("role", "img");
       svg.setAttribute("aria-label", `QR de boleto ${ticket.has_seat ? ticket.label : ""}`.trim());
@@ -219,8 +229,9 @@ async function load() {
   ]);
   renderOrders(orders);
   renderPerformances(catalogue.performances ?? []);
-  find("#retry").hidden = true;
-  ready();
+  const hasOffers = (catalogue.performances ?? []).length > 0 || orders.length > 0;
+  find("#retry").hidden = hasOffers;
+  if (hasOffers) notifyReady();
 }
 
 find("#back-to-list").addEventListener("click", () => {
@@ -257,6 +268,19 @@ find("#purchase-form").addEventListener("submit", (event) => {
   });
 });
 
-find("#retry").addEventListener("click", () => attempt(load));
+async function loadWithFeedback() {
+  let failed = false;
+  await attempt(async () => {
+    try {
+      await load();
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+  });
+  if (failed) notifyReady();
+}
 
-attempt(load);
+find("#retry").addEventListener("click", loadWithFeedback);
+
+loadWithFeedback();

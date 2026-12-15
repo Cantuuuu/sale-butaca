@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { expectFits, openCustomerScreen, openMerchantScreen, pay } from "./sale";
+import {
+  expectFits,
+  openCustomerScreen,
+  openMerchantScreen,
+  openTeamScreen,
+  pay,
+  payAsTeam,
+} from "./sale";
 
 test.use({ trace: "off" });
 
@@ -87,7 +94,25 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
   const ownerPerformance = panel.locator("article.function-card").filter({ hasText: showTitle });
   await expect(ownerPerformance.getByRole("button", { name: "Ver vendidos" })).toBeVisible();
 
+  let failedCustomerSession = false;
+  await page.route("**/api/customer/session", async (route) => {
+    if (failedCustomerSession) {
+      await route.continue();
+      return;
+    }
+    failedCustomerSession = true;
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "No pudimos abrir tus boletos." }),
+    });
+  });
   const customer = await openCustomerScreen(page, "butaca");
+  await expect(customer.locator("#problem")).toContainText("No pudimos abrir tus boletos.");
+  await expect(customer.locator("#retry")).toBeVisible();
+  await customer.locator("#retry").click();
+  await expect(customer.getByText(showTitle)).toBeVisible();
+  await page.unroute("**/api/customer/session");
   await expect(customer.getByText(showTitle)).toBeVisible();
   const customerPerformance = customer
     .locator("article.function-card")
@@ -175,4 +200,156 @@ test("al editar una sala general prepara un mapa de cinco por ocho", async ({ br
   await expect(panel.getByRole("button", { name: "Fila E, lugar 8, zona 1" })).toBeVisible();
   await expectFits(owner, "Tu cartelera");
   await ownerContext.close();
+});
+
+test("la taquilla cobra con descuento y registra la venta del QR", async ({
+  browser,
+}, testInfo) => {
+  const stamp = String(Date.now());
+  const hallName = `Sala equipo ${stamp}`;
+  const showTitle = `Función equipo ${stamp}`;
+  const discountName = `Estudiante ${stamp.slice(-6)}`;
+  const ownerContext = await browser.newContext();
+  const owner = await ownerContext.newPage();
+  const panel = await openMerchantScreen(owner, "butaca");
+
+  await panel.getByLabel("Nombre de la sala").fill(hallName);
+  await panel.getByLabel("Filas").fill("3");
+  await panel.getByLabel("Filas").press("Tab");
+  await panel.getByLabel("Lugares por fila").fill("4");
+  await panel.getByLabel("Lugares por fila").press("Tab");
+  await panel.getByRole("button", { name: "Guardar sala" }).click();
+  await expect(panel.getByRole("heading", { name: hallName })).toBeVisible();
+
+  await panel.locator("#discount-name").fill(discountName);
+  await panel.locator("#discount-percent").fill("50");
+  await panel.getByRole("button", { name: "Agregar descuento" }).click();
+  await expect(panel.locator("#discounts")).toContainText(discountName);
+
+  await panel.getByLabel("Título de la obra").fill(showTitle);
+  await panel.getByRole("button", { name: "Agregar obra" }).click();
+  await panel.locator("#performance-show").selectOption({ label: showTitle });
+  await panel.locator("#performance-hall").selectOption({ label: hallName });
+  await panel.getByLabel("Fecha y hora").fill(futureDateTime());
+  await panel.getByLabel("General, en pesos").fill("100.00");
+  await panel.getByRole("button", { name: "Crear función" }).click();
+  const ownerPerformance = panel.locator("article.function-card").filter({ hasText: showTitle });
+  await expect(ownerPerformance).toBeVisible();
+
+  const teamContext = await browser.newContext();
+  const cashier = await teamContext.newPage();
+  let failedTeamSession = false;
+  await cashier.route("**/api/team/session", async (route) => {
+    if (failedTeamSession) {
+      await route.continue();
+      return;
+    }
+    failedTeamSession = true;
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "No pudimos abrir la taquilla." }),
+    });
+  });
+  let team = await openTeamScreen(cashier, "butaca");
+  await expect(team.locator("#problem")).toContainText("No pudimos abrir la taquilla.");
+  await expect(team.locator("#retry")).toBeVisible();
+  await team.locator("#retry").click();
+  await expect(team.locator("#performance-list")).toBeVisible();
+  await cashier.unroute("**/api/team/session");
+  const teamPerformance = team.locator("article.function-card").filter({ hasText: showTitle });
+  await expect(teamPerformance).toBeVisible();
+  await teamPerformance.getByRole("button", { name: "Vender boletos" }).click();
+  await expect(team.getByRole("heading", { name: showTitle })).toBeVisible();
+  await team.getByRole("button", { name: /Fila A, butaca A3/ }).click();
+  await team.getByRole("button", { name: /Fila A, butaca A4/ }).click();
+  await team
+    .locator("#selected-list label")
+    .filter({ hasText: "A3" })
+    .locator("select")
+    .selectOption({
+      label: `${discountName} · 50%`,
+    });
+  await team.getByRole("button", { name: "Calcular total" }).click();
+  await expect(team.locator("#quote-total")).toHaveText("Total: $150.00");
+  await expect(team.locator("#quote-items")).toContainText(`A3 · $50.00 · ${discountName} 50%`);
+  await expect(team.locator("#quote-items")).toContainText("A4 · $100.00");
+  await team.getByRole("button", { name: "Cobrar" }).click();
+  await expect(team.locator("#proposal-folio")).not.toBeEmpty();
+  await expect(team.getByText(/Dile este folio a tu cliente/)).toBeVisible();
+  const folio = (await team.locator("#proposal-folio").innerText()).trim();
+  await team.locator("#proposal-confirmation").screenshot({
+    path: testInfo.outputPath("butaca-taquilla-folio.png"),
+  });
+
+  await cashier.reload();
+  const resumedTeam = cashier.frameLocator("iframe");
+  await expect(resumedTeam.getByRole("heading", { name: "Funciones a la venta" })).toBeVisible();
+  await expect(resumedTeam.getByText("Ventas de hoy en este QR")).toBeVisible();
+  await expect(resumedTeam.getByText(`Folio ${folio}`)).toBeVisible();
+  await resumedTeam.getByRole("button", { name: "Continuar al cobro" }).click();
+  await payAsTeam(cashier);
+  team = await openTeamScreen(cashier, "butaca");
+  await team
+    .locator("article.function-card")
+    .filter({ hasText: showTitle })
+    .getByRole("button", { name: "Vender boletos" })
+    .click();
+  await expect
+    .poll(
+      async () => {
+        await team.getByRole("button", { name: "Actualizar" }).click();
+        return team.locator("#today-sales").innerText();
+      },
+      { timeout: 30_000 },
+    )
+    .toContain("Pagado con SALE");
+  await team.locator("#sales-section").screenshot({
+    path: testInfo.outputPath("butaca-taquilla-ventas.png"),
+  });
+  await team.getByRole("button", { name: /Fila A, butaca A1/ }).click();
+  await team
+    .locator("#selected-list label")
+    .filter({ hasText: "A1" })
+    .locator("select")
+    .selectOption({ label: `${discountName} · 50%` });
+  await team.getByRole("button", { name: "Calcular total" }).click();
+  await expect(team.locator("#quote-total")).toHaveText("Total: $50.00");
+  const discountCard = panel.locator("#discounts article").filter({ hasText: discountName });
+  await discountCard.getByRole("button", { name: "Desactivar" }).click();
+  await expect(discountCard).toContainText("Inactivo");
+  await team.getByRole("button", { name: "Calcular total" }).click();
+  await expect(team.locator("#active-discounts")).not.toContainText(discountName);
+  await expect(team.locator("#quote-preview")).toBeHidden();
+  await team.getByRole("button", { name: "Calcular total" }).click();
+  await expect(team.locator("#quote-total")).toHaveText("Total: $100.00");
+
+  const fitContext = await browser.newContext();
+  const fitPage = await fitContext.newPage();
+  await openTeamScreen(fitPage, "butaca");
+  await expectFits(fitPage, "Funciones a la venta");
+
+  const customerContext = await browser.newContext();
+  const customerPage = await customerContext.newPage();
+  const customer = await openCustomerScreen(customerPage, "butaca");
+  const publicPerformance = customer
+    .locator("article.function-card")
+    .filter({ hasText: showTitle });
+  await publicPerformance.getByRole("button", { name: "Elegir boletos" }).click();
+  await expect(customer.getByRole("button", { name: /Fila A, butaca A3/ })).toBeDisabled();
+  await expect(customer.getByRole("button", { name: /Fila A, butaca A4/ })).toBeDisabled();
+  await customer.locator("#seat-selection").screenshot({
+    path: testInfo.outputPath("butaca-mapa-taquilla-ocupado.png"),
+  });
+
+  await ownerPerformance.getByRole("button", { name: "Ver vendidos" }).click();
+  await expect(panel.locator("#sold-count")).toHaveText("2 boletos vendidos");
+  await expect(panel.locator("#paid-sales")).toHaveText("2 boletos · $150.00");
+  await expect(panel.locator("#outside-sales")).toHaveText("0 boletos · $0.00");
+  await expect(panel.locator("#sold-tickets")).toContainText(`Descuento ${discountName} 50%`);
+
+  await ownerContext.close();
+  await teamContext.close();
+  await fitContext.close();
+  await customerContext.close();
 });
