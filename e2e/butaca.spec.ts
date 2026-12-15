@@ -406,6 +406,7 @@ test("la taquilla cobra con descuento y registra la venta del QR", async ({
     .poll(
       async () => {
         await team.getByRole("button", { name: "Actualizar" }).click();
+        await expect(team.locator("#today-sales")).not.toContainText("Cargando ventas…");
         return team.locator("#today-sales").innerText();
       },
       { timeout: 30_000 },
