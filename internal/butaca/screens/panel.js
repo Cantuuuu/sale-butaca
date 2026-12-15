@@ -134,7 +134,9 @@ function rowLabel(index) {
 function updateGridSize() {
   const rows = Math.min(30, Math.max(1, Number(find("#row-count").value) || 1));
   const places = Math.min(40, Math.max(1, Number(find("#seats-per-row").value) || 1));
-  gridRows = Array.from({ length: rows }, () => "1".repeat(places));
+  gridRows = Array.from({ length: rows }, (_, index) =>
+    (gridRows[index] ?? "").slice(0, places).padEnd(places, "1"),
+  );
   renderGrid();
   renderZoneNames();
 }
