@@ -199,6 +199,12 @@ func TestCancellationReleasesHoldsAndLatePaymentNeedsRefund(t *testing.T) {
 		setup.install, setup.performanceID).Scan(&claims); err != nil || claims != 0 {
 		t.Fatalf("quedaron apartados vigentes: %d, %v", claims, err)
 	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE seats SET active = false
+		WHERE install_id = $1 AND hall_id = $2 AND id = $3`,
+		setup.install, setup.hallID, setup.seatIDs[0]); err != nil {
+		t.Fatal(err)
+	}
 	public := m.do(http.MethodGet, "/api/public/performances?install_id="+setup.install.String(), "")
 	if public.Code != http.StatusOK || strings.Contains(public.Body.String(), setup.performanceID.String()) {
 		t.Fatalf("la función cancelada siguió en el público: HTTP %d, %s", public.Code, public.Body.String())
@@ -227,6 +233,12 @@ func TestCancellationReleasesHoldsAndLatePaymentNeedsRefund(t *testing.T) {
 	if status := saletest.SendEvent(t, m.receiver(t), "late-payment-after-cancel", sale.PaymentPaid, event); status != http.StatusNoContent {
 		t.Fatalf("pago tardío: HTTP %d", status)
 	}
+	var needsSeat bool
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT needs_seat FROM orders WHERE install_id = $1 AND id = $2`,
+		setup.install, order.OrderID).Scan(&needsSeat); err != nil || !needsSeat {
+		t.Fatalf("el pago tardío no quedó marcado sin butaca: needs_seat=%t, %v", needsSeat, err)
+	}
 	response = m.do(http.MethodGet, "/api/panel/performances/"+setup.performanceID.String(), "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("leer devoluciones: HTTP %d, %s", response.Code, response.Body.String())
@@ -234,7 +246,8 @@ func TestCancellationReleasesHoldsAndLatePaymentNeedsRefund(t *testing.T) {
 	var report performanceReportResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil || report.Status != "cancelled" ||
 		len(report.Refunds) != 1 || report.Refunds[0].OrderID != order.OrderID ||
-		report.Refunds[0].Method != "sale" || report.Refunds[0].RefundedAt != nil {
+		report.Refunds[0].Method != "sale" || report.Refunds[0].RefundedAt != nil ||
+		len(report.NeedsSeat) != 0 {
 		t.Fatalf("el pago tardío no apareció por devolver: %+v, %v", report, err)
 	}
 	myOrders, err := m.service.myOrders(t.Context(), setup.install, []string{order.OrderToken})
@@ -330,16 +343,6 @@ func TestNeedsSeatOrdersCanBeRebookedOrMarkedForRefund(t *testing.T) {
 		len(report.NeedsSeat[0].Tickets) != 2 {
 		t.Fatalf("el reporte no mostró los boletos sin butaca: HTTP %d, %s", response.Code, response.Body.String())
 	}
-	response = m.do(http.MethodPost, "/api/panel/orders/"+order.OrderID.String()+"/refund-request", "")
-	if response.Code != http.StatusNoContent {
-		t.Fatalf("pedir devolución: HTTP %d, %s", response.Code, response.Body.String())
-	}
-	var refundRequested bool
-	if err := m.db.QueryRow(t.Context(), `
-		SELECT refund_requested FROM orders WHERE install_id = $1 AND id = $2`,
-		setup.install, order.OrderID).Scan(&refundRequested); err != nil || !refundRequested {
-		t.Fatalf("no guardó la petición de devolución: %t, %v", refundRequested, err)
-	}
 	var originalPrice int64
 	if err := m.db.QueryRow(t.Context(), `
 		SELECT price_cents FROM tickets WHERE install_id = $1 AND id = $2`,
@@ -380,6 +383,92 @@ func TestNeedsSeatOrdersCanBeRebookedOrMarkedForRefund(t *testing.T) {
 	response = m.do(http.MethodPost, "/api/panel/orders/"+order.OrderID.String()+"/refund-request", "")
 	if response.Code != http.StatusConflict {
 		t.Fatalf("aceptó devolución tras resolver el pedido: HTTP %d, %s", response.Code, response.Body.String())
+	}
+}
+
+func TestRefundRequestedOrderCannotBeReassigned(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"11"}, 2500)
+	order, err := m.propose(t, setup, setup.seatIDs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ticketID uuid.UUID
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT id FROM tickets WHERE install_id = $1 AND order_id = $2`,
+		setup.install, order.OrderID).Scan(&ticketID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE orders SET status = 'paid', needs_seat = true, paid_amount_cents = 1,
+			payment_id = $3, paid_at = now()
+		WHERE install_id = $1 AND id = $2`, setup.install, order.OrderID, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE tickets SET seat_id = NULL
+		WHERE install_id = $1 AND order_id = $2`, setup.install, order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		DELETE FROM seat_claims WHERE install_id = $1 AND order_id = $2`, setup.install, order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	m.core.SignIn(&sale.Merchant{InstallID: setup.install})
+	response := m.do(http.MethodPost, "/api/panel/orders/"+order.OrderID.String()+"/refund-request", "")
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("pedir devolución: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	response = m.do(http.MethodGet, "/api/panel/performances/"+setup.performanceID.String(), "")
+	var report performanceReportResponse
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &report) != nil ||
+		len(report.NeedsSeat) != 0 {
+		t.Fatalf("el pedido con devolución pendiente apareció para reubicar: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	response = m.do(http.MethodPost, "/api/panel/tickets/"+ticketID.String()+"/seat",
+		`{"seat_id":"`+setup.seatIDs[1].String()+`"}`)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("reubicó un boleto con devolución pendiente: HTTP %d, %s", response.Code, response.Body.String())
+	}
+}
+
+func TestCancelledPerformanceCannotBeReassigned(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"11"}, 2500)
+	order, err := m.propose(t, setup, setup.seatIDs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ticketID uuid.UUID
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT id FROM tickets WHERE install_id = $1 AND order_id = $2`,
+		setup.install, order.OrderID).Scan(&ticketID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE orders SET status = 'paid', needs_seat = true, paid_amount_cents = 1,
+			payment_id = $3, paid_at = now()
+		WHERE install_id = $1 AND id = $2`, setup.install, order.OrderID, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE tickets SET seat_id = NULL
+		WHERE install_id = $1 AND order_id = $2`, setup.install, order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		DELETE FROM seat_claims WHERE install_id = $1 AND order_id = $2`, setup.install, order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	m.core.SignIn(&sale.Merchant{InstallID: setup.install})
+	response := m.do(http.MethodPost, "/api/panel/performances/"+setup.performanceID.String()+"/cancel", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("cancelar función: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	response = m.do(http.MethodPost, "/api/panel/tickets/"+ticketID.String()+"/seat",
+		`{"seat_id":"`+setup.seatIDs[1].String()+`"}`)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("reubicó un boleto de una función cancelada: HTTP %d, %s", response.Code, response.Body.String())
 	}
 }
 

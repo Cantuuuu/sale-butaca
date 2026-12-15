@@ -205,9 +205,11 @@ func (s *Service) ordersWithoutSeats(ctx context.Context, install, performance u
 		SELECT o.id, o.folio, count(t.id)::int, o.total_cents
 		FROM orders o
 		JOIN halls h ON h.install_id = o.install_id AND h.id = o.hall_id
+		JOIN performances p ON p.install_id = o.install_id AND p.id = o.performance_id
 		JOIN tickets t ON t.install_id = o.install_id AND t.order_id = o.id
 		WHERE o.install_id = $1 AND o.performance_id = $2 AND o.needs_seat
-			AND o.status IN ('paid', 'outside') AND h.type = 'seated' AND t.seat_id IS NULL
+			AND o.status IN ('paid', 'outside') AND NOT o.refund_requested
+			AND p.status = 'on_sale' AND h.type = 'seated' AND t.seat_id IS NULL
 		GROUP BY o.install_id, o.id
 		ORDER BY o.paid_at, o.folio`, install, performance)
 	if err != nil {
@@ -238,10 +240,12 @@ func (s *Service) ordersWithoutSeats(ctx context.Context, install, performance u
 		FROM tickets t
 		JOIN orders o ON o.install_id = t.install_id AND o.id = t.order_id
 		JOIN halls h ON h.install_id = o.install_id AND h.id = o.hall_id
+		JOIN performances p ON p.install_id = o.install_id AND p.id = o.performance_id
 		JOIN zones zone ON zone.install_id = t.install_id AND zone.hall_id = t.hall_id
 			AND zone.zone_number = t.zone_number
 		WHERE t.install_id = $1 AND t.performance_id = $2 AND o.needs_seat
-			AND o.status IN ('paid', 'outside') AND h.type = 'seated' AND t.seat_id IS NULL
+			AND o.status IN ('paid', 'outside') AND NOT o.refund_requested
+			AND p.status = 'on_sale' AND h.type = 'seated' AND t.seat_id IS NULL
 		ORDER BY t.order_id, t.id`, install, performance)
 	if err != nil {
 		return nil, fmt.Errorf("leer boletos sin butaca: %w", err)
@@ -343,21 +347,27 @@ func (s *Service) reassignTicket(ctx context.Context, install, ticketID, seatID 
 		var orderID, performanceID, hallID uuid.UUID
 		var status string
 		var needsSeat bool
+		var refundRequested bool
+		var performanceStatus string
 		var currentSeat *uuid.UUID
 		err := tx.QueryRow(ctx, `
-			SELECT o.id, o.performance_id, o.hall_id, o.status, o.needs_seat, t.seat_id
+			SELECT o.id, o.performance_id, o.hall_id, o.status, o.needs_seat, o.refund_requested,
+				p.status, t.seat_id
 			FROM tickets t
 			JOIN orders o ON o.install_id = t.install_id AND o.id = t.order_id
+			JOIN performances p ON p.install_id = o.install_id AND p.id = o.performance_id
 			WHERE t.install_id = $1 AND t.id = $2
-			FOR UPDATE OF o, t`, install, ticketID).
-			Scan(&orderID, &performanceID, &hallID, &status, &needsSeat, &currentSeat)
+			FOR UPDATE OF o, t FOR SHARE OF p`, install, ticketID).
+			Scan(&orderID, &performanceID, &hallID, &status, &needsSeat,
+				&refundRequested, &performanceStatus, &currentSeat)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("buscar boleto sin butaca: %w", err)
 		}
-		if (status != "paid" && status != "outside") || !needsSeat || currentSeat != nil {
+		if (status != "paid" && status != "outside") || !needsSeat ||
+			refundRequested || performanceStatus != "on_sale" || currentSeat != nil {
 			return ErrTicketNotReassignable
 		}
 		var zone int
