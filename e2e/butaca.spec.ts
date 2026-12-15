@@ -42,11 +42,21 @@ test("vende dos butacas y las muestra al volver a abrir el QR", async ({
   await panel.getByRole("button", { name: "Guardar sala" }).click();
   await expect(panel.getByRole("heading", { name: hallName })).toBeVisible();
 
+  const renamedHall = `${hallName} renovada`;
+  await panel
+    .locator("#halls article.hall-card")
+    .filter({ hasText: hallName })
+    .getByRole("button", { name: "Editar" })
+    .click();
+  await panel.getByLabel("Nombre de la sala").fill(renamedHall);
+  await panel.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(panel.getByRole("heading", { name: renamedHall })).toBeVisible();
+
   await panel.getByLabel("Título de la obra").fill(showTitle);
   await panel.getByRole("button", { name: "Agregar obra" }).click();
   await expect(panel.locator("#shows").getByText(showTitle)).toBeVisible();
   await panel.locator("#performance-show").selectOption({ label: showTitle });
-  await panel.locator("#performance-hall").selectOption({ label: hallName });
+  await panel.locator("#performance-hall").selectOption({ label: renamedHall });
   await panel.getByLabel("Fecha y hora").fill(futureDateTime());
   await panel.getByLabel("General, en pesos").fill("20.00");
   await panel.getByRole("button", { name: "Crear función" }).click();

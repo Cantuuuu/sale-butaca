@@ -141,8 +141,12 @@ function updateGridSize() {
 
 function toggleHallType() {
   const seated = find("#hall-type").value === "seated";
-  find("#seated-fields").hidden = !seated;
-  find("#capacity-field").hidden = seated;
+  const seatedFields = find("#seated-fields");
+  const capacityField = find("#capacity-field");
+  seatedFields.hidden = !seated;
+  capacityField.hidden = seated;
+  for (const input of seatedFields.querySelectorAll("input")) input.disabled = !seated;
+  for (const input of capacityField.querySelectorAll("input")) input.disabled = seated;
 }
 
 function resetHallForm() {
