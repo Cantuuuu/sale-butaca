@@ -7,7 +7,7 @@
       "!.claude",
       "!**/*.html",
       "!internal/butaca/screens/vendor",
-      "!FRONTERA.md"
+      "!docs/frontera.md"
     ]
   },
   "formatter": { "indentStyle": "space", "lineWidth": 100 }
