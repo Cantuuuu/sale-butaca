@@ -67,6 +67,14 @@ function renderOrders(orders) {
     add(card, "h2", order.show_title);
     add(card, "p", `${order.hall_name} · ${dateAndTime(order.starts_at)}`, "muted");
     add(card, "p", `Folio ${order.folio}`);
+    if (order.refund_requested) {
+      add(
+        card,
+        "p",
+        `Esta compra se va a devolver. Pide tu devolución con tu folio ${order.folio}.`,
+      );
+      continue;
+    }
     if (order.performance_status === "cancelled") {
       add(card, "p", `Función cancelada. Pide tu devolución con tu folio ${order.folio}.`);
       continue;
