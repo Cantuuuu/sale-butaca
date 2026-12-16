@@ -11,7 +11,7 @@ export SALE_DEV_IMAGE ?= $(shell sed -n 's/^SALE_DEV_IMAGE=//p' kit/sale-dev.env
 RACE = $(if $(filter 1,$(shell go env CGO_ENABLED)),-race)
 SKILLS := sale-viabilidad dev-spec dev-feature dev-review dev-debug dev-pr dev-address-pr-feedback dev-sync-skills
 
-.PHONY: dev sale vigente base puerto run check test e2e capturas conforme audit registro alta logs kit contrato stop
+.PHONY: publicar secreto dev sale vigente base puerto run check test e2e capturas conforme audit registro alta logs kit contrato stop
 
 dev: sale run ## Levanta todo. Tablero: http://localhost:8780
 
@@ -53,7 +53,7 @@ conforme: ## Revisa por red que cumplas el contrato. Necesita make dev corriendo
 e2e: sale puerto ## Paga en un navegador, con el banco simulado
 	cd e2e && pnpm test
 
-capturas: sale puerto ## Toma en capturas/ tus pantallas para el README
+capturas: sale puerto ## Toma en docs/capturas las imágenes del README, con datos de demostración
 	cd e2e && CAPTURAS=1 pnpm test capturas.spec.ts
 
 audit: ## Vulnerabilidades conocidas en dependencias
@@ -65,6 +65,12 @@ registro: ## Registra tu módulo publicado: make registro DIRECCION=<la de tu m�
 	@read -rsp "Llave que te dio SALE: " llave && echo && \
 		curl -sS --fail-with-body --json "{\"key\":\"$$llave\",\"address\":\"$(DIRECCION)\"}" "$(SALE)/modules/v1/registrations" && echo && \
 		echo "Guarda el secreto en tu servidor como SALE_MODULE_SECRET: no se vuelve a ver."
+
+publicar: ## Publica en Google Cloud (Cloud Run y Cloud SQL) con infra/produccion.env. La primera vez lo crea todo
+	infra/publicar.sh
+
+secreto: ## Guarda en Google Cloud el secreto que te contestó make registro
+	infra/publicar.sh secreto
 
 alta: # Nombre anterior de registro; se quitará
 	@echo "make alta ahora se llama make registro." >&2

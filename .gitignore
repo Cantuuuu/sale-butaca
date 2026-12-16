@@ -8,3 +8,4 @@ scratch/
 !/CLAUDE.md
 !/.claude/
 .claude/settings.local.json
+/infra/produccion.env
