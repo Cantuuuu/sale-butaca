@@ -54,12 +54,14 @@ type MyOrdersInput struct {
 }
 
 type TicketView struct {
-	Label      string `json:"label"`
-	Zone       int    `json:"zone"`
-	ZoneName   string `json:"zone_name"`
-	PriceCents int64  `json:"price_cents"`
-	Code       string `json:"code"`
-	HasSeat    bool   `json:"has_seat"`
+	Label           string `json:"label"`
+	Zone            int    `json:"zone"`
+	ZoneName        string `json:"zone_name"`
+	PriceCents      int64  `json:"price_cents"`
+	DiscountName    string `json:"discount_name"`
+	DiscountPercent int    `json:"discount_percent"`
+	Code            string `json:"code"`
+	HasSeat         bool   `json:"has_seat"`
 }
 
 type OrderView struct {
@@ -74,6 +76,14 @@ type OrderView struct {
 }
 
 func (s *Service) publicPerformances(ctx context.Context, install uuid.UUID) ([]PublicPerformance, error) {
+	return s.salePerformances(ctx, install, false)
+}
+
+func (s *Service) teamPerformances(ctx context.Context, install uuid.UUID) ([]PublicPerformance, error) {
+	return s.salePerformances(ctx, install, true)
+}
+
+func (s *Service) salePerformances(ctx context.Context, install uuid.UUID, team bool) ([]PublicPerformance, error) {
 	timeZone, err := s.timeZone(ctx, install)
 	if err != nil {
 		return nil, err
@@ -98,8 +108,9 @@ func (s *Service) publicPerformances(ctx context.Context, install uuid.UUID) ([]
 		FROM performances p
 		JOIN shows sh ON sh.install_id = p.install_id AND sh.id = p.show_id
 		JOIN halls h ON h.install_id = p.install_id AND h.id = p.hall_id
-		WHERE p.install_id = $1 AND p.status = 'on_sale' AND p.starts_at > now()
-		ORDER BY p.starts_at, sh.title`, install)
+		WHERE p.install_id = $1 AND p.status = 'on_sale'
+			AND p.starts_at > CASE WHEN $2 THEN now() - interval '60 minutes' ELSE now() END
+		ORDER BY p.starts_at, sh.title`, install, team)
 	if err != nil {
 		return nil, fmt.Errorf("leer funciones públicas: %w", err)
 	}
@@ -125,6 +136,14 @@ func (s *Service) publicPerformances(ctx context.Context, install uuid.UUID) ([]
 }
 
 func (s *Service) performanceMap(ctx context.Context, install, performanceID uuid.UUID) (PerformanceMap, error) {
+	return s.performanceMapWithin(ctx, install, performanceID, false)
+}
+
+func (s *Service) teamPerformanceMap(ctx context.Context, install, performanceID uuid.UUID) (PerformanceMap, error) {
+	return s.performanceMapWithin(ctx, install, performanceID, true)
+}
+
+func (s *Service) performanceMapWithin(ctx context.Context, install, performanceID uuid.UUID, team bool) (PerformanceMap, error) {
 	var view PerformanceMap
 	var hallID uuid.UUID
 	var layout []byte
@@ -133,8 +152,9 @@ func (s *Service) performanceMap(ctx context.Context, install, performanceID uui
 		FROM performances p
 		JOIN shows sh ON sh.install_id = p.install_id AND sh.id = p.show_id
 		JOIN halls h ON h.install_id = p.install_id AND h.id = p.hall_id
-		WHERE p.install_id = $1 AND p.id = $2 AND p.status = 'on_sale' AND p.starts_at > now()`,
-		install, performanceID).Scan(&hallID, &view.ShowTitle, &view.HallName, &view.HallType, &view.StartsAt, &layout)
+		WHERE p.install_id = $1 AND p.id = $2 AND p.status = 'on_sale'
+			AND p.starts_at > CASE WHEN $3 THEN now() - interval '60 minutes' ELSE now() END`,
+		install, performanceID, team).Scan(&hallID, &view.ShowTitle, &view.HallName, &view.HallType, &view.StartsAt, &layout)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PerformanceMap{}, ErrNotFound
 	}
@@ -270,7 +290,7 @@ func (s *Service) myOrders(ctx context.Context, install uuid.UUID, tokens []stri
 		if err != nil {
 			return nil, err
 		}
-		if order.Status == "paid" || order.Status == "needs_seat" {
+		if order.Status == "paid" || order.Status == "outside" {
 			order.Tickets, err = s.orderTickets(ctx, install, order.ID, performanceID)
 			if err != nil {
 				return nil, err
@@ -284,7 +304,7 @@ func (s *Service) myOrders(ctx context.Context, install uuid.UUID, tokens []stri
 func (s *Service) orderTickets(ctx context.Context, install, order, performance uuid.UUID) ([]TicketView, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT t.seat_id IS NOT NULL, coalesce(seat.row_label, ''), coalesce(seat.seat_number, 0),
-			t.zone_number, zone.name, t.price_cents, t.code
+			t.zone_number, zone.name, t.price_cents, coalesce(t.discount_name, ''), t.discount_percent, t.code
 		FROM tickets t
 		LEFT JOIN seats seat ON seat.install_id = t.install_id AND seat.hall_id = t.hall_id AND seat.id = t.seat_id
 		JOIN zones zone ON zone.install_id = t.install_id AND zone.hall_id = t.hall_id AND zone.zone_number = t.zone_number
@@ -301,7 +321,8 @@ func (s *Service) orderTickets(ctx context.Context, install, order, performance 
 		var row string
 		var number int
 		var ticket TicketView
-		if err := rows.Scan(&hasSeat, &row, &number, &ticket.Zone, &ticket.ZoneName, &ticket.PriceCents, &ticket.Code); err != nil {
+		if err := rows.Scan(&hasSeat, &row, &number, &ticket.Zone, &ticket.ZoneName,
+			&ticket.PriceCents, &ticket.DiscountName, &ticket.DiscountPercent, &ticket.Code); err != nil {
 			return nil, fmt.Errorf("leer tus boletos: %w", err)
 		}
 		if hasSeat {

@@ -8,13 +8,13 @@
   "website": "https://github.com/Cantuuuu/sale-butaca",
   "keywords": ["boletos", "butacas", "teatro", "eventos", "funciones"],
   "business_types": ["events", "education"],
-  "screens": { "customer": "/", "merchant": "/panel" },
+  "screens": { "customer": "/", "team": "/team", "merchant": "/panel" },
   "events": { "path": "/events" },
   "stores": [
-    "Salas, obras, funciones y precios",
-    "Boletos, folios y asistencia sin datos de quien pagó",
-    "Qué persona del equipo vendió o dejó pasar, por su código de SALE",
-    "Nombres que el dueño le pone a su equipo"
+    "Salas, obras, funciones, precios y descuentos",
+    "Boletos, folios, apartados y códigos QR, sin datos de quien paga",
+    "Importes, estados y referencias de cobros con SALE o fuera de SALE",
+    "Identificadores del equipo que vende y nombres de los puntos de venta"
   ],
   "external_services": []
 }

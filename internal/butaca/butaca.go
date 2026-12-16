@@ -30,18 +30,21 @@ const (
 )
 
 var (
-	ErrInvalidHall       = errors.New("la sala no es válida")
-	ErrInvalidName       = errors.New("el nombre no es válido")
-	ErrInvalidSelection  = errors.New("Revisa lo que elegiste.")
-	ErrInvalidPrice      = errors.New("el precio debe ser de $1.00 a $50,000.00")
-	ErrTotalTooHigh      = errors.New("el total supera $50,000.00")
-	ErrTooManyTickets    = errors.New("puedes elegir hasta 10 boletos")
-	ErrSeatUnavailable   = errors.New("Alguien ganó esa butaca")
-	ErrPerformanceClosed = errors.New("Esta función ya no está a la venta.")
-	ErrHallSold          = errors.New("Esta sala ya tiene boletos vendidos. Duplica la sala para cambiarla.")
-	ErrHallBusy          = errors.New("Hay un apartado vigente en esta sala. Intenta más tarde.")
-	ErrNotFound          = errors.New("No encontramos esa función o sala.")
-	ErrInvalidTimeZone   = errors.New("Elige una zona horaria de México.")
+	ErrInvalidHall        = errors.New("la sala no es válida")
+	ErrInvalidName        = errors.New("el nombre no es válido")
+	ErrInvalidSelection   = errors.New("Revisa lo que elegiste.")
+	ErrInvalidPrice       = errors.New("el precio debe ser de $1.00 a $50,000.00")
+	ErrInvalidDiscount    = errors.New("revisa el nombre y el porcentaje del descuento.")
+	ErrTeamQuoteChanged   = errors.New("El precio cambió. Revisa el total.")
+	ErrTotalTooHigh       = errors.New("el total supera $50,000.00")
+	ErrTooManyTickets     = errors.New("puedes elegir hasta 10 boletos")
+	ErrTooManyTeamTickets = errors.New("puedes elegir hasta 50 boletos")
+	ErrSeatUnavailable    = errors.New("Alguien ganó esa butaca")
+	ErrPerformanceClosed  = errors.New("Esta función ya no está a la venta.")
+	ErrHallSold           = errors.New("Esta sala ya tiene boletos vendidos. Duplica la sala para cambiarla.")
+	ErrHallBusy           = errors.New("Hay un apartado vigente en esta sala. Intenta más tarde.")
+	ErrNotFound           = errors.New("No encontramos esa función o sala.")
+	ErrInvalidTimeZone    = errors.New("Elige una zona horaria de México.")
 )
 
 type Service struct {
@@ -106,10 +109,17 @@ func validatePrice(price int64) error {
 	return nil
 }
 
+func validateFinalPrice(price int64) error {
+	if price < 1 || price > maxPriceCents {
+		return ErrInvalidPrice
+	}
+	return nil
+}
+
 func totalCents(prices []int64) (int64, error) {
 	var total int64
 	for _, price := range prices {
-		if err := validatePrice(price); err != nil {
+		if err := validateFinalPrice(price); err != nil {
 			return 0, err
 		}
 		if total > maxOrderCents-price {
@@ -172,147 +182,26 @@ func (s *Service) Propose(ctx context.Context, customer sale.Customer, pass stri
 		}
 		return PurchaseReply{}, err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE orders SET proposal_id = $3 WHERE install_id = $1 AND id = $2 AND status = 'held'`,
-		customer.InstallID, order.id, proposalID); err != nil {
-		return PurchaseReply{}, fmt.Errorf("guardar la propuesta: %w", err)
+	if err := s.saveProposalID(ctx, customer.InstallID, order.id, proposalID); err != nil {
+		s.log.Error("guardar la propuesta", "error", err)
 	}
 	return PurchaseReply{OrderID: order.id, OrderToken: order.token, ProposalID: proposalID}, nil
 }
 
+func (s *Service) saveProposalID(ctx context.Context, install, order uuid.UUID, proposalID string) error {
+	if _, err := s.db.Exec(ctx,
+		`UPDATE orders SET proposal_id = $3 WHERE install_id = $1 AND id = $2 AND status = 'held'`,
+		install, order, proposalID); err != nil {
+		return fmt.Errorf("guardar la propuesta: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) reserve(ctx context.Context, customer sale.Customer, input PurchaseInput) (reserved reservedOrder, err error) {
-	if len(input.SeatIDs) > maxTickets || input.Quantity > maxTickets {
-		return reservedOrder{}, ErrTooManyTickets
-	}
-	if input.PerformanceID == uuid.Nil || (len(input.SeatIDs) == 0 && input.Quantity == 0) ||
-		(len(input.SeatIDs) > 0 && input.Quantity != 0) {
-		return reservedOrder{}, ErrInvalidSelection
-	}
-	seen := make(map[uuid.UUID]struct{}, len(input.SeatIDs))
-	for _, id := range input.SeatIDs {
-		if id == uuid.Nil {
-			return reservedOrder{}, ErrInvalidSelection
-		}
-		if _, exists := seen[id]; exists {
-			return reservedOrder{}, ErrInvalidSelection
-		}
-		seen[id] = struct{}{}
-	}
-	if input.Quantity < 0 || input.Quantity > maxTickets {
-		return reservedOrder{}, ErrTooManyTickets
-	}
-	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var hallID uuid.UUID
-		var hallType, title, status string
-		var startsAt time.Time
-		if err := tx.QueryRow(ctx, `
-			SELECT p.hall_id, h.type, sh.title, p.status, p.starts_at
-			FROM performances p
-			JOIN halls h ON h.install_id = p.install_id AND h.id = p.hall_id
-			JOIN shows sh ON sh.install_id = p.install_id AND sh.id = p.show_id
-			WHERE p.install_id = $1 AND p.id = $2
-			FOR SHARE OF p, h`,
-			customer.InstallID, input.PerformanceID).Scan(&hallID, &hallType, &title, &status, &startsAt); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			return fmt.Errorf("leer la función: %w", err)
-		}
-		if status != "on_sale" || !startsAt.After(time.Now()) {
-			return ErrPerformanceClosed
-		}
-		prices, err := readPrices(ctx, tx, customer.InstallID, input.PerformanceID)
-		if err != nil {
-			return err
-		}
-		selected, err := chooseSeats(ctx, tx, customer.InstallID, input.PerformanceID, hallID, hallType, input)
-		if err != nil {
-			return err
-		}
-		amounts := make([]int64, 0, len(selected))
-		for _, chosen := range selected {
-			price, ok := prices[chosen.Zone]
-			if !ok {
-				return ErrInvalidSelection
-			}
-			amounts = append(amounts, price)
-		}
-		total, err := totalCents(amounts)
-		if err != nil {
-			return err
-		}
-		id, err := uuid.NewRandom()
-		if err != nil {
-			return err
-		}
-		token, proof, err := newOrderToken()
-		if err != nil {
-			return err
-		}
-		pointID := any(nil)
-		if customer.Point.ID != uuid.Nil {
-			pointID = customer.Point.ID
-		}
-		var folio string
-		for range 5 {
-			folio, err = newFolio()
-			if err != nil {
-				return err
-			}
-			var inserted uuid.UUID
-			err = tx.QueryRow(ctx, `
-				INSERT INTO orders (install_id, id, performance_id, hall_id, point_id, total_cents, folio, order_token_hash)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-				ON CONFLICT (install_id, folio) DO NOTHING
-				RETURNING id`,
-				customer.InstallID, id, input.PerformanceID, hallID, pointID, total, folio, proof[:]).Scan(&inserted)
-			if err == nil {
-				break
-			}
-			if !errors.Is(err, pgx.ErrNoRows) {
-				return fmt.Errorf("guardar el pedido: %w", err)
-			}
-		}
-		if err != nil {
-			return errors.New("no pudimos crear un folio")
-		}
-		if _, err := tx.Exec(ctx, `
-			DELETE FROM seat_claims
-			WHERE install_id = $1 AND performance_id = $2 AND seat_id = ANY($3)
-				AND until IS NOT NULL AND until <= now()`,
-			customer.InstallID, input.PerformanceID, seatIDs(selected)); err != nil {
-			return fmt.Errorf("liberar apartados vencidos: %w", err)
-		}
-		for i, chosen := range selected {
-			ticketID, err := uuid.NewRandom()
-			if err != nil {
-				return err
-			}
-			code, err := newTicketCode()
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO tickets (install_id, id, order_id, performance_id, hall_id, seat_id, zone_number, price_cents, code)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-				customer.InstallID, ticketID, id, input.PerformanceID, hallID, chosen.ID, chosen.Zone, amounts[i], code); err != nil {
-				return fmt.Errorf("guardar el boleto: %w", err)
-			}
-			tag, err := tx.Exec(ctx, `
-				INSERT INTO seat_claims (install_id, performance_id, hall_id, seat_id, order_id, until)
-				VALUES ($1, $2, $3, $4, $5, now() + interval '12 minutes')
-				ON CONFLICT (performance_id, seat_id) DO NOTHING`,
-				customer.InstallID, input.PerformanceID, hallID, chosen.ID, id)
-			if err != nil {
-				return fmt.Errorf("apartar la butaca: %w", err)
-			}
-			if tag.RowsAffected() != 1 {
-				return ErrSeatUnavailable
-			}
-		}
-		reserved = reservedOrder{id: id, folio: folio, title: title, total: total, token: token}
-		return nil
+	return s.reserveOrder(ctx, reservationRequest{
+		installID: customer.InstallID, pointID: customer.Point.ID, performanceID: input.PerformanceID,
+		seatIDs: input.SeatIDs, quantity: input.Quantity, maxTickets: maxTickets, channel: "customer",
 	})
-	return reserved, err
 }
 
 func chooseSeats(ctx context.Context, tx pgx.Tx, install, performance, hall uuid.UUID, hallType string, input PurchaseInput) ([]seat, error) {
@@ -324,6 +213,10 @@ func chooseSeats(ctx context.Context, tx pgx.Tx, install, performance, hall uuid
 			SELECT s.id, s.row_label, s.seat_number, s.position, s.zone_number
 			FROM seats s
 			WHERE s.install_id = $1 AND s.hall_id = $2 AND s.active
+				AND EXISTS (
+					SELECT 1 FROM prices p
+					WHERE p.install_id = s.install_id AND p.performance_id = $3 AND p.zone_number = s.zone_number
+				)
 				AND NOT EXISTS (
 					SELECT 1 FROM seat_claims c
 					WHERE c.install_id = s.install_id AND c.performance_id = $3 AND c.seat_id = s.id
@@ -415,7 +308,7 @@ func seatIDs(seats []seat) []uuid.UUID {
 	return ids
 }
 
-func (s *Service) release(ctx context.Context, install, order uuid.UUID) {
+func (s *Service) release(ctx context.Context, install, order uuid.UUID) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var status string
 		err := tx.QueryRow(ctx, `SELECT status FROM orders WHERE install_id = $1 AND id = $2 FOR UPDATE`,
@@ -440,7 +333,9 @@ func (s *Service) release(ctx context.Context, install, order uuid.UUID) {
 	})
 	if err != nil {
 		s.log.Error("liberar un apartado", "error", err)
+		return fmt.Errorf("liberar un apartado: %w", err)
 	}
+	return nil
 }
 
 func newOrderToken() (string, [32]byte, error) {
@@ -486,25 +381,33 @@ func makeTokenHash(token string) ([32]byte, error) {
 }
 
 func MarkPaid(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
+	return markPayment(ctx, tx, paid, "paid")
+}
+
+func MarkClosedOutside(ctx context.Context, tx pgx.Tx, payment sale.Payment) error {
+	return markPayment(ctx, tx, payment, "outside")
+}
+
+func markPayment(ctx context.Context, tx pgx.Tx, paid sale.Payment, targetStatus string) error {
 	orderID, err := uuid.Parse(paid.Metadata["order_id"])
 	if err != nil || paid.InstallID == uuid.Nil || paid.PaymentID == uuid.Nil || paid.AmountCents < 1 || paid.PaidAt.IsZero() {
 		return nil
 	}
-	var status string
+	var currentStatus string
 	var performanceID, hallID uuid.UUID
 	err = tx.QueryRow(ctx, `
 		SELECT status, performance_id, hall_id
 		FROM orders
 		WHERE install_id = $1 AND id = $2
 		FOR UPDATE`,
-		paid.InstallID, orderID).Scan(&status, &performanceID, &hallID)
+		paid.InstallID, orderID).Scan(&currentStatus, &performanceID, &hallID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("buscar el pedido pagado: %w", err)
 	}
-	if status != "held" {
+	if currentStatus != "held" {
 		return nil
 	}
 	if err := tx.QueryRow(ctx, `SELECT id FROM halls WHERE install_id = $1 AND id = $2 FOR SHARE`,
@@ -577,15 +480,11 @@ func MarkPaid(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
 			}
 		}
 	}
-	nextStatus := "paid"
-	if needsSeat {
-		nextStatus = "needs_seat"
-	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE orders
-		SET status = $3, paid_amount_cents = $4, payment_id = $5, paid_at = $6
+		SET status = $3, needs_seat = $4, paid_amount_cents = $5, payment_id = $6, paid_at = $7
 		WHERE install_id = $1 AND id = $2 AND status = 'held'`,
-		paid.InstallID, orderID, nextStatus, paid.AmountCents, paid.PaymentID, paid.PaidAt); err != nil {
+		paid.InstallID, orderID, targetStatus, needsSeat, paid.AmountCents, paid.PaymentID, paid.PaidAt); err != nil {
 		return fmt.Errorf("anotar el pago: %w", err)
 	}
 	if paid.Point != nil {
@@ -607,7 +506,8 @@ func savePoint(ctx context.Context, tx pgx.Tx, install uuid.UUID, point sale.Poi
 		INSERT INTO points (install_id, point_id, name, last_seen)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (install_id, point_id) DO UPDATE
-		SET name = excluded.name, last_seen = greatest(points.last_seen, excluded.last_seen)`,
+		SET name = CASE WHEN excluded.last_seen >= points.last_seen THEN excluded.name ELSE points.name END,
+			last_seen = greatest(points.last_seen, excluded.last_seen)`,
 		install, point.ID, point.Name, seen); err != nil {
 		return fmt.Errorf("guardar el QR: %w", err)
 	}

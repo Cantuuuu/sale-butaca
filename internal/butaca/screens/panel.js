@@ -15,7 +15,7 @@ const timeZoneNames = {
   "America/Ojinaga": "Ojinaga",
   "America/Tijuana": "Tijuana",
 };
-let data = { halls: [], shows: [], performances: [] };
+let data = { halls: [], shows: [], performances: [], discounts: [] };
 let gridRows = Array.from({ length: 5 }, () => "11111111");
 let selectedZone = "1";
 
@@ -236,6 +236,45 @@ function renderShows() {
   }
 }
 
+function resetDiscountForm() {
+  find("#discount-form").reset();
+  find("#discount-id").value = "";
+  find("#save-discount").textContent = "Agregar descuento";
+  find("#cancel-discount-edit").hidden = true;
+}
+
+function editDiscount(discount) {
+  find("#discount-id").value = discount.id;
+  find("#discount-name").value = discount.name;
+  find("#discount-percent").value = String(discount.percent);
+  find("#save-discount").textContent = "Guardar cambios";
+  find("#cancel-discount-edit").hidden = false;
+  find("#discount-form").scrollIntoView({ block: "start" });
+}
+
+function renderDiscounts() {
+  const container = find("#discounts");
+  container.replaceChildren();
+  for (const discount of data.discounts ?? []) {
+    const card = add(container, "article", null, "function-card");
+    add(card, "h3", discount.name);
+    add(card, "p", `${discount.percent}% · ${discount.active ? "Activo" : "Inactivo"}`, "muted");
+    const edit = add(card, "button", "Editar", "secondary");
+    edit.type = "button";
+    edit.addEventListener("click", () => editDiscount(discount));
+    const toggle = add(card, "button", discount.active ? "Desactivar" : "Activar", "secondary");
+    toggle.type = "button";
+    toggle.addEventListener("click", () =>
+      attempt(async () => {
+        await call("PATCH", `api/panel/discounts/${discount.id}/active`, {
+          active: !discount.active,
+        });
+        await load();
+      }),
+    );
+  }
+}
+
 function renderHallSelect() {
   const select = find("#performance-hall");
   select.replaceChildren();
@@ -287,6 +326,28 @@ function renderPerformances() {
 async function loadSales(id) {
   const sales = await call("GET", `api/panel/performances/${id}`);
   find("#sold-count").textContent = `${sales.sold_count} boletos vendidos`;
+  find("#paid-sales").textContent =
+    `${sales.paid_count} boletos · ${pesos(sales.paid_total_cents)}`;
+  find("#outside-sales").textContent =
+    `${sales.outside_count} boletos · ${pesos(sales.outside_total_cents)}`;
+  const tickets = find("#sold-tickets");
+  tickets.replaceChildren();
+  if ((sales.tickets ?? []).length === 0) {
+    add(tickets, "p", "Aún no hay boletos pagados.", "muted");
+  } else {
+    for (const ticket of sales.tickets) {
+      const channel = ticket.status === "outside" ? "Efectivo" : "Pagado con SALE";
+      const discount =
+        ticket.discount_percent > 0
+          ? ` · Descuento ${ticket.discount_name} ${ticket.discount_percent}%`
+          : "";
+      add(
+        tickets,
+        "p",
+        `Folio ${ticket.folio} · ${ticket.label} · ${channel} · ${pesos(ticket.price_cents)}${discount}`,
+      );
+    }
+  }
   const list = find("#needs-seat");
   list.replaceChildren();
   if ((sales.needs_seat ?? []).length === 0) {
@@ -305,6 +366,7 @@ async function load() {
   renderTimeZones();
   renderHalls();
   renderShows();
+  renderDiscounts();
   renderHallSelect();
   renderPerformances();
   find("#retry").hidden = true;
@@ -323,6 +385,7 @@ find("#row-count").addEventListener("change", updateGridSize);
 find("#seats-per-row").addEventListener("change", updateGridSize);
 find("#performance-hall").addEventListener("change", renderPrices);
 find("#cancel-hall-edit").addEventListener("click", resetHallForm);
+find("#cancel-discount-edit").addEventListener("click", resetDiscountForm);
 find("#retry").addEventListener("click", () => attempt(load));
 
 find("#hall-form").addEventListener("submit", (event) => {
@@ -354,6 +417,21 @@ find("#show-form").addEventListener("submit", (event) => {
   attempt(async () => {
     await call("POST", "api/panel/shows", { title: find("#show-title").value });
     find("#show-title").value = "";
+    await load();
+  });
+});
+
+find("#discount-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  attempt(async () => {
+    const id = find("#discount-id").value;
+    const discount = {
+      name: find("#discount-name").value,
+      percent: Number(find("#discount-percent").value),
+    };
+    if (id) await call("PUT", `api/panel/discounts/${id}`, discount);
+    else await call("POST", "api/panel/discounts", discount);
+    resetDiscountForm();
     await load();
   });
 });

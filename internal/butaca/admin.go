@@ -94,11 +94,26 @@ type PanelData struct {
 	Halls        []HallView        `json:"halls"`
 	Shows        []ShowView        `json:"shows"`
 	Performances []PerformanceView `json:"performances"`
+	Discounts    []DiscountView    `json:"discounts"`
 }
 
 type PerformanceSales struct {
-	SoldCount int                 `json:"sold_count"`
-	NeedsSeat []OrderWithoutSeats `json:"needs_seat"`
+	SoldCount         int                     `json:"sold_count"`
+	PaidCount         int                     `json:"paid_count"`
+	PaidTotalCents    int64                   `json:"paid_total_cents"`
+	OutsideCount      int                     `json:"outside_count"`
+	OutsideTotalCents int64                   `json:"outside_total_cents"`
+	Tickets           []PerformanceTicketView `json:"tickets"`
+	NeedsSeat         []OrderWithoutSeats     `json:"needs_seat"`
+}
+
+type PerformanceTicketView struct {
+	Folio           string `json:"folio"`
+	Status          string `json:"status"`
+	Label           string `json:"label"`
+	PriceCents      int64  `json:"price_cents"`
+	DiscountName    string `json:"discount_name"`
+	DiscountPercent int    `json:"discount_percent"`
 }
 
 type OrderWithoutSeats struct {
@@ -147,6 +162,9 @@ func (s *Service) panelData(ctx context.Context, install uuid.UUID) (PanelData, 
 		return PanelData{}, err
 	}
 	if data.Performances, err = s.performances(ctx, install); err != nil {
+		return PanelData{}, err
+	}
+	if data.Discounts, err = s.discounts(ctx, install); err != nil {
 		return PanelData{}, err
 	}
 	return data, nil
@@ -422,7 +440,7 @@ func ensureHallEditable(ctx context.Context, tx pgx.Tx, install, hall uuid.UUID)
 			SELECT 1
 			FROM tickets t
 			JOIN orders o ON o.install_id = t.install_id AND o.id = t.order_id
-			WHERE t.install_id = $1 AND t.hall_id = $2 AND o.status IN ('paid', 'needs_seat', 'outside')
+			WHERE t.install_id = $1 AND t.hall_id = $2 AND o.status IN ('paid', 'outside')
 		)`, install, hall).Scan(&sold); err != nil {
 		return fmt.Errorf("revisar las ventas de la sala: %w", err)
 	}
@@ -574,18 +592,53 @@ func (s *Service) addPerformance(ctx context.Context, install uuid.UUID, input P
 func (s *Service) performanceSales(ctx context.Context, install, performance uuid.UUID) (PerformanceSales, error) {
 	var result PerformanceSales
 	if err := s.db.QueryRow(ctx, `
-		SELECT count(*)::int
+		SELECT count(t.id)::int,
+			count(t.id) FILTER (WHERE o.status = 'paid')::int,
+			coalesce(sum(t.price_cents) FILTER (WHERE o.status = 'paid'), 0),
+			count(t.id) FILTER (WHERE o.status = 'outside')::int,
+			coalesce((
+				SELECT sum(outside_order.paid_amount_cents)
+				FROM orders outside_order
+				WHERE outside_order.install_id = $1 AND outside_order.performance_id = $2
+					AND outside_order.status = 'outside'
+			), 0)
 		FROM tickets t
 		JOIN orders o ON o.install_id = t.install_id AND o.id = t.order_id
-		WHERE t.install_id = $1 AND t.performance_id = $2 AND o.status IN ('paid', 'needs_seat')`,
-		install, performance).Scan(&result.SoldCount); err != nil {
+		WHERE t.install_id = $1 AND t.performance_id = $2 AND o.status IN ('paid', 'outside')`,
+		install, performance).Scan(&result.SoldCount, &result.PaidCount, &result.PaidTotalCents,
+		&result.OutsideCount, &result.OutsideTotalCents); err != nil {
 		return PerformanceSales{}, fmt.Errorf("contar boletos: %w", err)
 	}
+	ticketRows, err := s.db.Query(ctx, `
+		SELECT o.folio, o.status, coalesce(seat.row_label || seat.seat_number::text, 'Pagó sin butaca'),
+			t.price_cents, coalesce(t.discount_name, ''), t.discount_percent
+		FROM orders o
+		JOIN tickets t ON t.install_id = o.install_id AND t.order_id = o.id
+		LEFT JOIN seats seat ON seat.install_id = t.install_id AND seat.hall_id = t.hall_id AND seat.id = t.seat_id
+		WHERE o.install_id = $1 AND o.performance_id = $2 AND o.status IN ('paid', 'outside')
+		ORDER BY o.created_at, o.folio, t.id`, install, performance)
+	if err != nil {
+		return PerformanceSales{}, fmt.Errorf("leer los boletos vendidos: %w", err)
+	}
+	for ticketRows.Next() {
+		var ticket PerformanceTicketView
+		if err := ticketRows.Scan(&ticket.Folio, &ticket.Status, &ticket.Label, &ticket.PriceCents,
+			&ticket.DiscountName, &ticket.DiscountPercent); err != nil {
+			ticketRows.Close()
+			return PerformanceSales{}, fmt.Errorf("leer los boletos vendidos: %w", err)
+		}
+		result.Tickets = append(result.Tickets, ticket)
+	}
+	if err := ticketRows.Err(); err != nil {
+		ticketRows.Close()
+		return PerformanceSales{}, fmt.Errorf("leer los boletos vendidos: %w", err)
+	}
+	ticketRows.Close()
 	rows, err := s.db.Query(ctx, `
 		SELECT o.folio, count(*) FILTER (WHERE t.seat_id IS NULL)::int, o.total_cents
 		FROM orders o
 		JOIN tickets t ON t.install_id = o.install_id AND t.order_id = o.id
-		WHERE o.install_id = $1 AND o.performance_id = $2 AND o.status = 'needs_seat'
+		WHERE o.install_id = $1 AND o.performance_id = $2 AND o.needs_seat AND o.status IN ('paid', 'outside')
 		GROUP BY o.install_id, o.id
 		ORDER BY o.paid_at, o.folio`, install, performance)
 	if err != nil {

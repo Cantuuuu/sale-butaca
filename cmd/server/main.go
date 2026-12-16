@@ -51,15 +51,18 @@ func run(log *slog.Logger, args []string) error {
 		Customer: os.Getenv("SALE_ORIGIN"), Team: os.Getenv("SALE_COBROS_ORIGIN"), Merchant: os.Getenv("SALE_NEGOCIO_ORIGIN"),
 	}
 	coreURL, secret := os.Getenv("SALE_CORE_URL"), os.Getenv("SALE_MODULE_SECRET")
-	if coreURL == "" || origins.Customer == "" || origins.Merchant == "" {
-		return errors.New("falta SALE_CORE_URL, SALE_ORIGIN o SALE_NEGOCIO_ORIGIN")
+	if coreURL == "" || origins.Customer == "" || origins.Team == "" || origins.Merchant == "" {
+		return errors.New("falta SALE_CORE_URL, SALE_ORIGIN, SALE_COBROS_ORIGIN o SALE_NEGOCIO_ORIGIN")
 	}
 	client, err := sale.NewClient(coreURL, manifest.ID, secret)
 	if err != nil {
 		return err
 	}
 	tickets := butaca.New(db, client, origins, log)
-	events, err := sale.Receiver(db, log, manifest.ID, secret, sale.Handlers{sale.PaymentPaid: butaca.MarkPaid})
+	events, err := sale.Receiver(db, log, manifest.ID, secret, sale.Handlers{
+		sale.PaymentPaid:         butaca.MarkPaid,
+		"payment.closed_outside": butaca.MarkClosedOutside,
+	})
 	if err != nil {
 		return err
 	}

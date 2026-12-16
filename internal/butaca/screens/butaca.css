@@ -137,3 +137,33 @@ select {
   font-size: 1.2rem;
   font-weight: 700;
 }
+
+.team-quote {
+  border-top: 1px solid #d6dce5;
+  padding-top: 0.75rem;
+}
+
+.team-quote p,
+.team-sale-card p {
+  margin-block: 0.35rem;
+}
+
+.team-sale-card {
+  border-top: 1px solid #d6dce5;
+  padding-block: 0.75rem;
+}
+
+.sales-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.folio {
+  overflow-wrap: anywhere;
+  font-size: 1.8rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}

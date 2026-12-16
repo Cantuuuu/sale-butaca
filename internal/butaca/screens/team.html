@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Taquilla</title>
+    <link rel="stylesheet" href="ui/sale.css" />
+    <link rel="stylesheet" href="butaca.css" />
+    <script type="module" src="team.js"></script>
+  </head>
+  <body class="full" data-sale-origin="{{.SaleOrigin}}">
+    <main>
+      <section id="performances">
+        <h1>Funciones a la venta</h1>
+        <div id="performance-list" class="stack">
+          <p class="muted">Cargando funciones…</p>
+        </div>
+        <p id="empty-state" class="muted" hidden></p>
+      </section>
+      <section id="sale-section" class="card" hidden>
+        <button id="back-to-performances" class="secondary" type="button">Ver otras funciones</button>
+        <h1 id="performance-title"></h1>
+        <p id="performance-meta" class="muted"></p>
+        <p id="available-count" class="muted"></p>
+        <p id="active-discounts" class="muted"></p>
+        <div id="zone-legend" class="zone-legend"></div>
+        <div id="seat-map" class="seat-map" aria-label="Mapa de butacas"></div>
+        <div id="selected-seats" class="stack" hidden>
+          <h2>Descuento por butaca</h2>
+          <div id="selected-list" class="stack"></div>
+        </div>
+        <label id="quantity-label" hidden>
+          Cuántos boletos
+          <input id="quantity" type="number" min="1" max="50" value="1" />
+        </label>
+        <label id="general-discount-label" hidden>
+          Descuento para el cupo general
+          <select id="general-discount"></select>
+        </label>
+        <button id="quote-button" class="secondary" type="button" disabled>Calcular total</button>
+        <section id="quote-preview" class="team-quote" hidden>
+          <h2>Cotización</h2>
+          <div id="quote-items" class="stack"></div>
+          <p id="quote-total" class="total"></p>
+          <button id="charge-button" class="primary" type="button">Cobrar</button>
+        </section>
+      </section>
+      <section id="proposal-confirmation" class="card" hidden>
+        <p class="muted">Folio</p>
+        <p id="proposal-folio" class="folio"></p>
+        <p>Dile este folio a tu cliente: con él entra.</p>
+        <button id="continue-to-payment" class="primary" type="button">Continuar al cobro</button>
+        <button id="continue-sales" class="secondary" type="button">Vender otra función</button>
+      </section>
+      <section id="sales-section" class="card" hidden>
+        <div class="sales-heading">
+          <h2>Ventas de hoy en este QR</h2>
+          <button id="refresh-sales" class="secondary" type="button">Actualizar</button>
+        </div>
+        <div id="today-sales" class="stack"></div>
+        <p id="sales-more" class="muted" hidden>Se ven las 50 más recientes.</p>
+      </section>
+      <button id="retry" class="secondary" type="button" hidden>Intentar otra vez</button>
+      <p id="problem" class="problem" role="alert" hidden></p>
+    </main>
+  </body>
+</html>

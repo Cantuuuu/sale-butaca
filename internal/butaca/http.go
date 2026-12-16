@@ -21,13 +21,24 @@ var pages = template.Must(template.ParseFS(files, "screens/*.html"))
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", s.showCustomer)
 	mux.HandleFunc("GET /panel", s.showPanel)
+	mux.HandleFunc("GET /team", s.showTeam)
 	mux.HandleFunc("GET /api/customer/session", s.sale.AsCustomer(s.log, s.customerSession))
 	mux.HandleFunc("POST /api/orders", s.sale.AsCustomer(s.log, s.createOrder))
 	mux.HandleFunc("POST /api/my-orders", s.sale.AsCustomer(s.log, s.handleMyOrders))
 	mux.HandleFunc("GET /api/public/performances", s.handlePublicPerformances)
 	mux.HandleFunc("GET /api/public/performances/{id}", s.publicMap)
+	mux.HandleFunc("GET /api/team/session", s.sale.AsTeam(s.log, s.teamSession))
+	mux.HandleFunc("GET /api/team/performances", s.sale.AsTeam(s.log, s.handleTeamPerformances))
+	mux.HandleFunc("GET /api/team/performances/{id}", s.sale.AsTeam(s.log, s.teamMap))
+	mux.HandleFunc("GET /api/team/discounts", s.sale.AsTeam(s.log, s.handleTeamDiscounts))
+	mux.HandleFunc("POST /api/team/quote", s.sale.AsTeam(s.log, s.handleTeamQuote))
+	mux.HandleFunc("POST /api/team/orders", s.sale.AsTeam(s.log, s.handleTeamOrder))
+	mux.HandleFunc("GET /api/team/sales", s.sale.AsTeam(s.log, s.handleTeamSales))
 	mux.HandleFunc("GET /api/panel", s.sale.AsMerchant(s.log, s.handlePanelData))
 	mux.HandleFunc("POST /api/panel/settings", s.sale.AsMerchant(s.log, s.saveTimeZone))
+	mux.HandleFunc("POST /api/panel/discounts", s.sale.AsMerchant(s.log, s.createDiscount))
+	mux.HandleFunc("PUT /api/panel/discounts/{id}", s.sale.AsMerchant(s.log, s.updateDiscount))
+	mux.HandleFunc("PATCH /api/panel/discounts/{id}/active", s.sale.AsMerchant(s.log, s.handleSetDiscountActive))
 	mux.HandleFunc("POST /api/panel/halls", s.sale.AsMerchant(s.log, s.createHall))
 	mux.HandleFunc("PUT /api/panel/halls/{id}", s.sale.AsMerchant(s.log, s.updateHall))
 	mux.HandleFunc("POST /api/panel/halls/{id}/duplicate", s.sale.AsMerchant(s.log, s.copyHall))
@@ -46,6 +57,10 @@ func (s *Service) showPanel(w http.ResponseWriter, _ *http.Request) {
 	sale.Render(w, s.log, pages, "panel.html", s.origins.Merchant, nil)
 }
 
+func (s *Service) showTeam(w http.ResponseWriter, _ *http.Request) {
+	sale.Render(w, s.log, pages, "team.html", s.origins.Team, nil)
+}
+
 func (s *Service) customerSession(w http.ResponseWriter, r *http.Request, customer sale.Customer) {
 	if err := s.rememberPoint(r, customer.InstallID, customer.Point); err != nil {
 		s.fail(w, "guardar el QR", err)
@@ -59,6 +74,23 @@ func (s *Service) customerSession(w http.ResponseWriter, r *http.Request, custom
 	sale.Reply(w, http.StatusOK, map[string]string{"time_zone": timeZone})
 }
 
+func (s *Service) teamSession(w http.ResponseWriter, r *http.Request, team sale.Team) {
+	if team.InstallID == uuid.Nil || team.Point.ID == uuid.Nil || team.Member.ID == "" {
+		s.replyInputError(w, ErrInvalidSelection)
+		return
+	}
+	if err := s.rememberPoint(r, team.InstallID, team.Point); err != nil {
+		s.fail(w, "guardar el QR", err)
+		return
+	}
+	timeZone, err := s.timeZone(r.Context(), team.InstallID)
+	if err != nil {
+		s.fail(w, "abrir la taquilla", err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, map[string]string{"point_name": team.Point.Name, "time_zone": timeZone})
+}
+
 func (s *Service) rememberPoint(r *http.Request, install uuid.UUID, point sale.Point) error {
 	if point.ID == uuid.Nil {
 		return nil
@@ -66,6 +98,73 @@ func (s *Service) rememberPoint(r *http.Request, install uuid.UUID, point sale.P
 	return pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
 		return savePoint(r.Context(), tx, install, point, time.Now())
 	})
+}
+
+func (s *Service) handleTeamPerformances(w http.ResponseWriter, r *http.Request, team sale.Team) {
+	performances, err := s.teamPerformances(r.Context(), team.InstallID)
+	if err != nil {
+		s.fail(w, "leer las funciones de taquilla", err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, map[string]any{"performances": performances})
+}
+
+func (s *Service) teamMap(w http.ResponseWriter, r *http.Request, team sale.Team) {
+	id, err := parsePathID(r)
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "La función no es válida.")
+		return
+	}
+	view, err := s.teamPerformanceMap(r.Context(), team.InstallID, id)
+	if err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, view)
+}
+
+func (s *Service) handleTeamDiscounts(w http.ResponseWriter, r *http.Request, team sale.Team) {
+	discounts, err := s.teamDiscounts(r.Context(), team.InstallID)
+	if err != nil {
+		s.fail(w, "leer los descuentos de taquilla", err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, map[string]any{"discounts": discounts})
+}
+
+func (s *Service) handleTeamQuote(w http.ResponseWriter, r *http.Request, team sale.Team) {
+	var input TeamOrderInput
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	quote, err := s.quoteTeam(r.Context(), team, input)
+	if err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, quote)
+}
+
+func (s *Service) handleTeamOrder(w http.ResponseWriter, r *http.Request, team sale.Team) {
+	var input TeamOrderInput
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	reply, err := s.ProposeTeam(r.Context(), team, sale.Pass(r), input)
+	if err != nil {
+		s.replyProposalError(w, err)
+		return
+	}
+	sale.Reply(w, http.StatusCreated, reply)
+}
+
+func (s *Service) handleTeamSales(w http.ResponseWriter, r *http.Request, team sale.Team) {
+	sales, err := s.teamSales(r.Context(), team.InstallID, team.Point.ID)
+	if err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, sales)
 }
 
 func (s *Service) handlePanelData(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
@@ -85,6 +184,55 @@ func (s *Service) saveTimeZone(w http.ResponseWriter, r *http.Request, merchant 
 		return
 	}
 	if err := s.setTimeZone(r.Context(), merchant.InstallID, input.TimeZone); err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) createDiscount(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	var input DiscountInput
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	id, err := s.saveDiscount(r.Context(), merchant.InstallID, input, uuid.Nil)
+	if err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	sale.Reply(w, http.StatusCreated, map[string]uuid.UUID{"id": id})
+}
+
+func (s *Service) updateDiscount(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	id, err := parsePathID(r)
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "El descuento no es válido.")
+		return
+	}
+	var input DiscountInput
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	if _, err := s.saveDiscount(r.Context(), merchant.InstallID, input, id); err != nil {
+		s.replyInputError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) handleSetDiscountActive(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	id, err := parsePathID(r)
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "El descuento no es válido.")
+		return
+	}
+	var input struct {
+		Active bool `json:"active"`
+	}
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	if err := s.setDiscountActive(r.Context(), merchant.InstallID, id, input.Active); err != nil {
 		s.replyInputError(w, err)
 		return
 	}
@@ -242,7 +390,7 @@ func (s *Service) handleMyOrders(w http.ResponseWriter, r *http.Request, custome
 
 func (s *Service) asset(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("file") {
-	case "butaca.css", "customer.js", "panel.js":
+	case "butaca.css", "customer.js", "panel.js", "team.js":
 		http.ServeFileFS(w, r, files, "screens/"+r.PathValue("file"))
 	default:
 		http.NotFound(w, r)
@@ -264,8 +412,8 @@ func parsePathID(r *http.Request) (uuid.UUID, error) {
 func (s *Service) replyInputError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidHall), errors.Is(err, ErrInvalidName), errors.Is(err, ErrInvalidPrice),
-		errors.Is(err, ErrInvalidSelection), errors.Is(err, ErrTooManyTickets), errors.Is(err, ErrTooManyOrders),
-		errors.Is(err, ErrTotalTooHigh),
+		errors.Is(err, ErrInvalidDiscount), errors.Is(err, ErrInvalidSelection), errors.Is(err, ErrTooManyTickets),
+		errors.Is(err, ErrTooManyTeamTickets), errors.Is(err, ErrTooManyOrders), errors.Is(err, ErrTotalTooHigh),
 		errors.Is(err, ErrInvalidTimeZone):
 		sale.ReplyError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrSeatUnavailable), errors.Is(err, ErrHallSold), errors.Is(err, ErrHallBusy),
@@ -275,7 +423,7 @@ func (s *Service) replyInputError(w http.ResponseWriter, err error) {
 			message += ". Actualiza el mapa."
 		}
 		sale.ReplyError(w, http.StatusConflict, message)
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrDiscountNotFound):
 		sale.ReplyError(w, http.StatusNotFound, err.Error())
 	default:
 		s.fail(w, "procesar la solicitud", err)
@@ -289,12 +437,14 @@ func (s *Service) replyProposalError(w http.ResponseWriter, err error) {
 		sale.ReplyError(w, http.StatusConflict, "Alguien ganó esa butaca. Actualiza el mapa.")
 	case errors.Is(err, ErrInvalidSelection):
 		sale.ReplyError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, ErrTooManyTickets):
+	case errors.Is(err, ErrTooManyTickets), errors.Is(err, ErrTooManyTeamTickets):
 		sale.ReplyError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrInvalidPrice), errors.Is(err, ErrInvalidHall), errors.Is(err, ErrInvalidName):
 		sale.ReplyError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrTotalTooHigh):
 		sale.ReplyError(w, http.StatusBadRequest, "El total no puede pasar de $50,000.00.")
+	case errors.Is(err, ErrTeamQuoteChanged):
+		sale.ReplyError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, ErrPerformanceClosed):
 		sale.ReplyError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, ErrNotFound):

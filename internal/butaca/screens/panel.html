@@ -79,6 +79,25 @@
         <div id="shows" class="stack"></div>
       </section>
       <section class="card">
+        <h2>Descuentos</h2>
+        <form id="discount-form">
+          <input id="discount-id" type="hidden" />
+          <label>
+            Nombre
+            <input id="discount-name" maxlength="20" required />
+          </label>
+          <label>
+            Porcentaje
+            <input id="discount-percent" type="number" min="1" max="99" required />
+          </label>
+          <div class="inline-form">
+            <button id="save-discount" class="primary">Agregar descuento</button>
+            <button id="cancel-discount-edit" type="button" class="secondary" hidden>Dejar de editar</button>
+          </div>
+        </form>
+        <div id="discounts" class="stack"></div>
+      </section>
+      <section class="card">
         <h2>Funciones</h2>
         <form id="performance-form">
           <label>
@@ -103,6 +122,12 @@
         <section id="sales-detail" class="card" hidden>
           <h3>Vendidos</h3>
           <p id="sold-count"></p>
+          <h3>Pagado con SALE</h3>
+          <p id="paid-sales"></p>
+          <h3>Efectivo</h3>
+          <p id="outside-sales"></p>
+          <h3>Boletos</h3>
+          <div id="sold-tickets"></div>
           <h3>Pagó sin butaca</h3>
           <div id="needs-seat"></div>
         </section>
