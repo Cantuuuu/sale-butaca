@@ -2,7 +2,7 @@
 
 Lo propio de este repositorio que las skills `dev-*` necesitan saber. `dev-sync-skills` lo mantiene al día. Si algo aquí no coincide con el repositorio, gana el repositorio: corrige esta hoja.
 
-Last synced: 2026-12-13 (plantilla inicial)
+Last synced: 2026-12-16 (Butaca en lugar de Propina; infra y publicar)
 
 ## 1. Estructura
 
@@ -26,7 +26,7 @@ Un solo repositorio. `scratch/` guarda planes y notas, fuera de Git. Guía gener
 | Contrato con SALE | `make conforme`, con `make dev` corriendo |
 | Flujo completo | `make e2e` |
 | Dependencias | `make audit` |
-| Capturas del README, cuando cambia una pantalla | `make capturas` |
+| Capturas del README (`docs/capturas`), cuando cambia una pantalla | `make capturas` |
 
 ## 4. Git
 
@@ -43,7 +43,7 @@ Sin formato fijo.
 ## 7. Ambientes
 
 - **Local:** `make dev`. Para depurar: el tablero `http://localhost:8780` enseña los eventos entregados, y `make logs` lo que dice SALE. Ahí el módulo sale verificado y hecho por SALE.
-- **Producción:** donde la persona lo publique (`Dockerfile`, https, PostgreSQL 18+), con las variables de `dev/env.sh` y los valores que da SALE. Se registra una sola vez con `make registro`; después, cada cambio de ficha lo aprueba SALE (`kit/contract/README.md`, "Cambiar la ficha").
+- **Producción:** Google Cloud con `make publicar` (`infra/publicar.sh`, proyecto y direcciones de SALE en `infra/produccion.env`, fuera de Git): Cloud Run, base compartida `modulos` y secretos `butaca-database-url` y `butaca-sale-secret`. Se registra una sola vez con `make registro` y `make secreto`; después, cada cambio de ficha lo aprueba SALE (`kit/contract/README.md`, "Cambiar la ficha").
 
 ## 8. Fronteras de confianza
 
@@ -125,3 +125,15 @@ Revisa las filas que toque tu cambio mientras escribes el código, y agrega aqu�
 ## 10. Pantallas
 
 En `internal/*/screens/`, con los estilos de `kit/sale/ui/sale.css`.
+
+### 8. Butacas y boletos (propias de Butaca)
+
+| Falla | Lo correcto |
+|---|---|
+| Revisar en código si la butaca está libre y luego insertar | El apartado es una fila en `seat_claims` con llave `(performance_id, seat_id)`: el `INSERT ... ON CONFLICT DO NOTHING` decide; sin fila afectada, `ErrSeatUnavailable` y se deshace todo |
+| Apartar sin borrar antes los apartados vencidos de esas butacas | Se borran los vencidos (`until <= now()`) en la misma transacción antes de insertar |
+| Dar por perdida una butaca cuando `payment.paid` llega tarde | Se reclama si sigue libre; si ya es de otro, el pedido queda `needs_seat` para reubicarlo o devolverle |
+| Dejar pasar un boleto con un `SELECT` y luego un `UPDATE` | Un solo `UPDATE ... WHERE checked_in_at IS NULL ... RETURNING`: dos lecturas a la vez, entra una |
+| Enseñar en la puerta listas de otras personas | Solo el boleto o folio que se tiene en la mano y el conteo "Entraron n de m" |
+| Sumar el efectivo por boleto | El efectivo (`payment.closed_outside`) se suma una vez por pedido |
+| Guardar el `member.id` del equipo y mostrarlo en el panel | El panel usa una llave opaca `sha256(install_id:member_id)`; el nombre lo pone el dueño |
