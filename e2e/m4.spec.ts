@@ -72,9 +72,6 @@ test("nombra a la persona de taquilla y la incluye en el reporte", async ({ brow
   await team.getByRole("button", { name: /Fila A, butaca A1/ }).click();
   await team.getByRole("button", { name: "Calcular total" }).click();
   await expect(team.locator("#quote-total")).toHaveText("Total: $20.00");
-  await team.locator("#sale-section").screenshot({
-    path: "../docs/butaca-taquilla.png",
-  });
   await team.getByRole("button", { name: "Cobrar" }).click();
   await team.getByRole("button", { name: "Continuar al cobro" }).click();
   await payAsTeam(cashier);
@@ -91,10 +88,6 @@ test("nombra a la persona de taquilla y la incluye en el reporte", async ({ brow
   await expect(panel.locator("#admission-count")).toHaveText("Entraron 0 de 1");
   await expect(panel.locator("#sales-by-member")).toContainText("Lupita, taquilla");
   await expect(panel.locator("#sales-by-member")).toContainText("Vendió 1 por $20.00");
-  await panel.locator("#sales-detail").screenshot({
-    path: "../docs/butaca-panel-reporte.png",
-    mask: [panel.locator("#sales-by-member"), panel.locator("#sold-tickets")],
-  });
 
   await ownerContext.close();
   await teamContext.close();
@@ -143,9 +136,6 @@ test("el QR ligado abre solo las funciones de su obra", async ({ browser }) => {
     .getByRole("button", { name: "Elegir boletos" })
     .click();
   await expect(customer.getByRole("button", { name: /Fila A, butaca A1/ })).toBeVisible();
-  await customer.locator("#seat-selection").screenshot({
-    path: "../docs/butaca-publico-mapa.png",
-  });
 
   const emptyShowRequest = owner.waitForResponse(
     (response) =>

@@ -24,6 +24,12 @@ Configura salas, obras, funciones, descuentos, nombres del equipo y enlaces entr
 
 ![Reporte de una función en el panel](docs/butaca-panel-reporte.png)
 
+Para regenerar estas capturas con datos de demostración, deja `make dev` corriendo y ejecuta:
+
+```sh
+cd e2e && BUTACA_DOCS=1 pnpm exec playwright test docs.spec.ts
+```
+
 ## Revisión de la ficha por SALE
 
 `sale.module.json` describe las pantallas y los eventos que Butaca necesita. SALE revisa la ficha, el código, los datos que guarda y los servicios que usa antes de verificar el módulo. Butaca no recibe datos de tarjetas ni mueve dinero: SALE gestiona el pago y avisa cuando se completa.
