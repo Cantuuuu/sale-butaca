@@ -43,15 +43,15 @@ El equipo elige la función que está entrando y **lee el QR del boleto con la c
   <img src="docs/capturas/panel-reporte.png" width="30%" alt="Reporte de una función: boletos vendidos, Entraron 1 de 3, ventas por QR, por persona del equipo y por descuento.">
 </p>
 
-| Qué                       | Cómo                                                                                                                                      |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| **Salas**                 | Cuadrícula de filas y lugares con zonas y pasillos, o cupo general (hasta 2,000). Una sala con boletos vendidos no se edita: se duplica   |
-| **Obras y funciones**     | Fecha y hora, y un precio por zona de $1 a $50,000                                                                                       |
-| **Descuentos**            | Por ejemplo "Estudiante 50%" (1 a 99%). Se desactivan, no se borran, para que los reportes conserven su nombre                            |
-| **Tu equipo y tus QR**    | Ponle nombre a quien vende ("Lupita, taquilla") y liga cada QR a una obra                                                                |
-| **Reporte por función**   | Vendidos, "Entraron n de m", ventas por QR, por persona y por descuento; lo pagado con SALE va aparte del efectivo                       |
-| **Cancelar una función**  | Deja de vender, libera los apartados y la puerta no deja entrar. **Por devolver** lista cada pedido con folio, importe, método y QR       |
-| **Pagó sin butaca**       | Si un pago llega tarde y la butaca ya es de otro, el dueño le elige otra en el mapa o le devuelve                                         |
+| Qué                      | Cómo                                                                                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Salas**                | Cuadrícula de filas y lugares con zonas y pasillos, o cupo general (hasta 2,000). Una sala con boletos vendidos no se edita: se duplica |
+| **Obras y funciones**    | Fecha y hora, y un precio por zona de $1 a $50,000                                                                                      |
+| **Descuentos**           | Por ejemplo "Estudiante 50%" (1 a 99%). Se desactivan, no se borran, para que los reportes conserven su nombre                          |
+| **Tu equipo y tus QR**   | Ponle nombre a quien vende ("Lupita, taquilla") y liga cada QR a una obra                                                               |
+| **Reporte por función**  | Vendidos, "Entraron n de m", ventas por QR, por persona y por descuento; lo pagado con SALE va aparte del efectivo                      |
+| **Cancelar una función** | Deja de vender, libera los apartados y la puerta no deja entrar. **Por devolver** lista cada pedido con folio, importe, método y QR     |
+| **Pagó sin butaca**      | Si un pago llega tarde y la butaca ya es de otro, el dueño le elige otra en el mapa o le devuelve                                       |
 
 SALE no devuelve dinero: la devolución la hace el dueño desde su banco o en efectivo, y en Butaca solo queda anotada con **Ya le devolví**.
 
@@ -86,14 +86,14 @@ Lee README.md, CLAUDE.md y kit/contract/capabilities.md, y trabaja como dicen.
 Lo que quiero en Butaca: [describe el cambio con tus palabras]
 ```
 
-| Dónde                       | Qué                                                                                                               |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `sale.module.json`          | La ficha: nombre, ícono, pantallas, cámara y cómo la buscan los comercios                                         |
-| `internal/butaca/`          | Salas, funciones, apartados, taquilla, puerta, reportes y devoluciones, cada uno con sus pruebas                  |
-| `internal/butaca/screens/`  | El público (`customer`), la taquilla y puerta (`team`) y el dueño (`panel`)                                       |
-| `migrations/`               | Sus tablas                                                                                                        |
-| `e2e/`                      | Pruebas de punta a punta contra SALE, y las imágenes de este README                                               |
-| `kit/`                      | El contrato y las piezas de la plantilla. Empieza por [lo que se puede y lo que no](kit/contract/capabilities.md) |
+| Dónde                      | Qué                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `sale.module.json`         | La ficha: nombre, ícono, pantallas, cámara y cómo la buscan los comercios                                         |
+| `internal/butaca/`         | Salas, funciones, apartados, taquilla, puerta, reportes y devoluciones, cada uno con sus pruebas                  |
+| `internal/butaca/screens/` | El público (`customer`), la taquilla y puerta (`team`) y el dueño (`panel`)                                       |
+| `migrations/`              | Sus tablas                                                                                                        |
+| `e2e/`                     | Pruebas de punta a punta contra SALE, y las imágenes de este README                                               |
+| `kit/`                     | El contrato y las piezas de la plantilla. Empieza por [lo que se puede y lo que no](kit/contract/capabilities.md) |
 
 ## Comandos
 
