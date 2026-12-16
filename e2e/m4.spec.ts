@@ -389,7 +389,7 @@ test("cancela una función, registra la devolución y oculta el QR", async ({ br
   const canceledTickets = await reopenCustomer(customerPage);
   const canceledOrder = canceledTickets.locator(".order-card").filter({ hasText: showTitle });
   await expect(canceledOrder).toContainText(
-    `Función cancelada. Pide tu devolución con tu folio ${folio}.`,
+    `El organizador ya registró tu devolución del folio ${folio}.`,
   );
   await expect(canceledOrder.locator(".ticket-card")).toHaveCount(0);
   await expect(canceledOrder.getByRole("img", { name: /QR de boleto/ })).toHaveCount(0);
