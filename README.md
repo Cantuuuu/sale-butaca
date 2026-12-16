@@ -2,6 +2,8 @@
 
 Butaca te ayuda a organizar funciones de teatro y eventos: configura salas, publica obras y horarios, vende boletos y registra entradas. SALE presenta y procesa los pagos; las devoluciones las haces tú desde tu banco o en efectivo.
 
+Mapa de límites y hallazgos: [FRONTERA.md](FRONTERA.md).
+
 ## Público
 
 Quien escanea el QR del cartel puede elegir una función, seleccionar butacas y pagar desde SALE. En el panel puedes ligar cada QR a una obra para abrir sus funciones directamente.
