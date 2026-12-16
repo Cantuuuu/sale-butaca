@@ -34,6 +34,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/team/quote", s.sale.AsTeam(s.log, s.handleTeamQuote))
 	mux.HandleFunc("POST /api/team/orders", s.sale.AsTeam(s.log, s.handleTeamOrder))
 	mux.HandleFunc("GET /api/team/sales", s.sale.AsTeam(s.log, s.handleTeamSales))
+	mux.HandleFunc("GET /api/team/door/performances", s.sale.AsTeam(s.log, s.handleDoorPerformances))
+	mux.HandleFunc("POST /api/team/door/check", s.sale.AsTeam(s.log, s.handleDoorCheck))
 	mux.HandleFunc("GET /api/panel", s.sale.AsMerchant(s.log, s.handlePanelData))
 	mux.HandleFunc("POST /api/panel/settings", s.sale.AsMerchant(s.log, s.saveTimeZone))
 	mux.HandleFunc("POST /api/panel/discounts", s.sale.AsMerchant(s.log, s.createDiscount))
@@ -390,7 +392,7 @@ func (s *Service) handleMyOrders(w http.ResponseWriter, r *http.Request, custome
 
 func (s *Service) asset(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("file") {
-	case "butaca.css", "customer.js", "panel.js", "team.js":
+	case "butaca.css", "customer.js", "panel.js", "team.js", "scanner.js":
 		http.ServeFileFS(w, r, files, "screens/"+r.PathValue("file"))
 	default:
 		http.NotFound(w, r)

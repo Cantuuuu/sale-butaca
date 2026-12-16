@@ -6,59 +6,95 @@
     <title>Taquilla</title>
     <link rel="stylesheet" href="ui/sale.css" />
     <link rel="stylesheet" href="butaca.css" />
+    <script src="vendor/zxing-0.21.3.min.js"></script>
     <script type="module" src="team.js"></script>
   </head>
   <body class="full" data-sale-origin="{{.SaleOrigin}}">
     <main>
-      <section id="performances">
-        <h1>Funciones a la venta</h1>
-        <div id="performance-list" class="stack">
-          <p class="muted">Cargando funciones…</p>
-        </div>
-        <p id="empty-state" class="muted" hidden></p>
-      </section>
-      <section id="sale-section" class="card" hidden>
-        <button id="back-to-performances" class="secondary" type="button">Ver otras funciones</button>
-        <h1 id="performance-title"></h1>
-        <p id="performance-meta" class="muted"></p>
-        <p id="available-count" class="muted"></p>
-        <p id="active-discounts" class="muted"></p>
-        <div id="zone-legend" class="zone-legend"></div>
-        <div id="seat-map" class="seat-map" aria-label="Mapa de butacas"></div>
-        <div id="selected-seats" class="stack" hidden>
-          <h2>Descuento por butaca</h2>
-          <div id="selected-list" class="stack"></div>
-        </div>
-        <label id="quantity-label" hidden>
-          Cuántos boletos
-          <input id="quantity" type="number" min="1" max="50" value="1" />
-        </label>
-        <label id="general-discount-label" hidden>
-          Descuento para el cupo general
-          <select id="general-discount"></select>
-        </label>
-        <button id="quote-button" class="secondary" type="button" disabled>Calcular total</button>
-        <section id="quote-preview" class="team-quote" hidden>
-          <h2>Cotización</h2>
-          <div id="quote-items" class="stack"></div>
-          <p id="quote-total" class="total"></p>
-          <button id="charge-button" class="primary" type="button">Cobrar</button>
+      <div class="team-tabs" role="tablist" aria-label="Secciones del equipo">
+        <button id="sales-tab" type="button" role="tab" aria-selected="true" aria-controls="sales-panel">
+          Taquilla
+        </button>
+        <button id="door-tab" type="button" role="tab" aria-selected="false" aria-controls="door-panel" tabindex="-1">
+          Puerta
+        </button>
+      </div>
+      <section id="sales-panel" role="tabpanel" aria-labelledby="sales-tab">
+        <section id="performances">
+          <h1>Funciones a la venta</h1>
+          <div id="performance-list" class="stack">
+            <p class="muted">Cargando funciones…</p>
+          </div>
+          <p id="empty-state" class="muted" hidden></p>
+        </section>
+        <section id="sale-section" class="card" hidden>
+          <button id="back-to-performances" class="secondary" type="button">Ver otras funciones</button>
+          <h1 id="performance-title"></h1>
+          <p id="performance-meta" class="muted"></p>
+          <p id="available-count" class="muted"></p>
+          <p id="active-discounts" class="muted"></p>
+          <div id="zone-legend" class="zone-legend"></div>
+          <div id="seat-map" class="seat-map" aria-label="Mapa de butacas"></div>
+          <div id="selected-seats" class="stack" hidden>
+            <h2>Descuento por butaca</h2>
+            <div id="selected-list" class="stack"></div>
+          </div>
+          <label id="quantity-label" hidden>
+            Cuántos boletos
+            <input id="quantity" type="number" min="1" max="50" value="1" />
+          </label>
+          <label id="general-discount-label" hidden>
+            Descuento para el cupo general
+            <select id="general-discount"></select>
+          </label>
+          <button id="quote-button" class="secondary" type="button" disabled>Calcular total</button>
+          <section id="quote-preview" class="team-quote" hidden>
+            <h2>Cotización</h2>
+            <div id="quote-items" class="stack"></div>
+            <p id="quote-total" class="total"></p>
+            <button id="charge-button" class="primary" type="button">Cobrar</button>
+          </section>
+        </section>
+        <section id="proposal-confirmation" class="card" hidden>
+          <p class="muted">Folio</p>
+          <p id="proposal-folio" class="folio"></p>
+          <p>Dile este folio a tu cliente: con él entra.</p>
+          <button id="continue-to-payment" class="primary" type="button">Continuar al cobro</button>
+          <button id="continue-sales" class="secondary" type="button">Vender otra función</button>
+        </section>
+        <section id="sales-section" class="card" hidden>
+          <div class="sales-heading">
+            <h2>Ventas de hoy en este QR</h2>
+            <button id="refresh-sales" class="secondary" type="button">Actualizar</button>
+          </div>
+          <div id="today-sales" class="stack"></div>
+          <p id="sales-more" class="muted" hidden>Se ven las 50 más recientes.</p>
         </section>
       </section>
-      <section id="proposal-confirmation" class="card" hidden>
-        <p class="muted">Folio</p>
-        <p id="proposal-folio" class="folio"></p>
-        <p>Dile este folio a tu cliente: con él entra.</p>
-        <button id="continue-to-payment" class="primary" type="button">Continuar al cobro</button>
-        <button id="continue-sales" class="secondary" type="button">Vender otra función</button>
-      </section>
-      <section id="sales-section" class="card" hidden>
-        <div class="sales-heading">
-          <h2>Ventas de hoy en este QR</h2>
-          <button id="refresh-sales" class="secondary" type="button">Actualizar</button>
-        </div>
-        <div id="today-sales" class="stack"></div>
-        <p id="sales-more" class="muted" hidden>Se ven las 50 más recientes.</p>
+      <section id="door-panel" role="tabpanel" aria-labelledby="door-tab" hidden>
+        <h1>Puerta</h1>
+        <h2>Funciones cercanas</h2>
+        <label for="door-performance">Función</label>
+        <select id="door-performance">
+          <option value="">Elige una función</option>
+        </select>
+        <p id="door-counter" class="door-counter">Entraron 0 de 0</p>
+        <button id="door-retry" class="secondary" type="button" hidden>Reintentar</button>
+        <form id="door-form" class="door-form">
+          <label for="door-code">Código o folio</label>
+          <div class="door-code-field">
+            <input id="door-code" name="code" autocomplete="off" autocapitalize="characters" maxlength="120" required />
+            <button class="primary" type="submit">Revisar</button>
+          </div>
+        </form>
+        <button id="door-camera" class="secondary" type="button">Leer con la cámara</button>
+        <section id="door-camera-controls" class="door-camera-controls" hidden>
+          <video id="door-camera-view" aria-label="Vista de la cámara" playsinline muted></video>
+          <button id="door-camera-close" class="secondary" type="button">Cerrar cámara</button>
+        </section>
+        <p id="door-camera-problem" class="door-camera-problem" role="status" hidden></p>
+        <p id="door-result" class="door-result" role="status" aria-live="polite" hidden></p>
+        <div id="door-tickets" class="stack"></div>
       </section>
       <button id="retry" class="secondary" type="button" hidden>Intentar otra vez</button>
       <p id="problem" class="problem" role="alert" hidden></p>

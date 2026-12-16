@@ -1,12 +1,23 @@
+import { askCamera, startScanner } from "./scanner.js";
 import { attempt, call, pesos, ready } from "./ui/sale.js";
 
 const find = (selector) => document.querySelector(selector);
 const selectedSeats = new Map();
+const teamTabKey = "butaca:team-tab";
+const doorPerformanceKey = "butaca:door-performance";
+const doorCameraRequestedKey = "butaca:door-camera-requested";
 let timeZone = "America/Mexico_City";
 let pointName = "";
 let currentPerformance;
 let currentMap;
 let renderedPerformanceID;
+let doorPerformances = [];
+let currentDoorPerformanceID = "";
+let doorPerformancesReady = Promise.resolve();
+let doorLoadFailed = false;
+const admittedByThisCamera = new Map();
+let stopDoorScanner = () => {};
+let doorCameraRequestID = 0;
 let discounts = [];
 let currentQuote;
 let currentProposalID;
@@ -26,6 +37,215 @@ function dateAndTime(value) {
     timeStyle: "short",
     timeZone,
   }).format(new Date(value));
+}
+
+function setTeamTab(tab, persist = true) {
+  const door = tab === "door";
+  find("#sales-tab").setAttribute("aria-selected", String(!door));
+  find("#door-tab").setAttribute("aria-selected", String(door));
+  find("#sales-tab").tabIndex = door ? -1 : 0;
+  find("#door-tab").tabIndex = door ? 0 : -1;
+  find("#sales-panel").hidden = door;
+  find("#door-panel").hidden = !door;
+  if (persist) sessionStorage.setItem(teamTabKey, door ? "door" : "sales");
+  if (!door) closeDoorCamera();
+  if (door && doorLoadFailed) loadDoorPerformancesInBackground();
+}
+
+function renderDoorPerformances(performances) {
+  doorPerformances = performances ?? [];
+  const select = find("#door-performance");
+  const savedID = currentDoorPerformanceID || sessionStorage.getItem(doorPerformanceKey) || "";
+  select.replaceChildren();
+  add(select, "option", "Elige una función").value = "";
+  for (const performance of doorPerformances) {
+    const status = performance.status === "cancelled" ? " · Cancelada" : "";
+    const option = add(
+      select,
+      "option",
+      `${performance.show_title} · ${performance.hall_name} · ${dateAndTime(performance.starts_at)}${status}`,
+    );
+    option.value = performance.id;
+  }
+  select.value = doorPerformances.some((performance) => performance.id === savedID) ? savedID : "";
+  if (currentDoorPerformanceID !== select.value) admittedByThisCamera.clear();
+  currentDoorPerformanceID = select.value;
+  if (currentDoorPerformanceID)
+    sessionStorage.setItem(doorPerformanceKey, currentDoorPerformanceID);
+  else sessionStorage.removeItem(doorPerformanceKey);
+  renderDoorCounter();
+}
+
+function renderDoorCounter() {
+  const performance = doorPerformances.find((one) => one.id === currentDoorPerformanceID);
+  find("#door-counter").textContent = performance
+    ? `Entraron ${performance.admitted} de ${performance.sold}`
+    : "Entraron 0 de 0";
+}
+
+function showDoorResult(message, success) {
+  const result = find("#door-result");
+  result.textContent = message;
+  result.className = `door-result ${success ? "is-success" : "is-error"}`;
+  result.hidden = false;
+}
+
+function clearDoorResult() {
+  find("#door-result").hidden = true;
+  find("#door-tickets").replaceChildren();
+}
+
+function normalizeDoorCode(code) {
+  return code.replace(/\s/gu, "").toUpperCase();
+}
+
+function updateDoorTicketState(code) {
+  const normalized = normalizeDoorCode(code);
+  for (const input of find("#door-tickets").querySelectorAll('input[name="code"]')) {
+    if (normalizeDoorCode(input.value) !== normalized) continue;
+    const status = add(input.closest(".door-ticket-row"), "p", "Ya entró", "muted");
+    input.closest("form").replaceWith(status);
+  }
+}
+
+function renderDoorTickets(tickets) {
+  const list = find("#door-tickets");
+  list.replaceChildren();
+  for (const ticket of tickets) {
+    const card = add(list, "article", null, "door-ticket-card");
+    const row = add(card, "div", null, "door-ticket-row");
+    add(row, "strong", `${ticket.label}, Zona ${ticket.zone_name}`);
+    if (ticket.admitted) {
+      add(row, "p", "Ya entró", "muted");
+      continue;
+    }
+    const form = add(row, "form");
+    const code = add(form, "input");
+    code.type = "hidden";
+    code.name = "code";
+    code.value = ticket.code;
+    const button = add(form, "button", "Dejar pasar", "primary");
+    button.type = "submit";
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void checkDoorCode(code.value, { fromFolioList: true });
+    });
+  }
+}
+
+async function refreshDoorPerformances() {
+  const result = await call("GET", "api/team/door/performances");
+  renderDoorPerformances(result.performances);
+}
+
+function loadDoorPerformancesInBackground() {
+  const retry = find("#door-retry");
+  doorLoadFailed = false;
+  retry.hidden = true;
+  find("#door-counter").textContent = "Cargando funciones…";
+  doorPerformancesReady = refreshDoorPerformances().catch(() => {
+    doorLoadFailed = true;
+    find("#door-counter").textContent = "No pudimos cargar las funciones de puerta.";
+    retry.hidden = false;
+  });
+}
+
+async function checkDoorCode(code, { fromCamera = false, fromFolioList = false } = {}) {
+  await doorPerformancesReady;
+  if (fromFolioList) find("#door-result").hidden = true;
+  else clearDoorResult();
+  if (!currentDoorPerformanceID) {
+    showDoorResult("Elige una función.", false);
+    return;
+  }
+  const performanceID = currentDoorPerformanceID;
+  try {
+    const result = await call("POST", "api/team/door/check", {
+      performance_id: performanceID,
+      code,
+    });
+    if (Array.isArray(result.tickets)) {
+      if (result.tickets.length === 0) {
+        showDoorResult("No encontramos ese boleto.", false);
+        return;
+      }
+      renderDoorTickets(result.tickets);
+      return;
+    }
+    if (!result.ticket) return;
+    if (fromCamera && currentDoorPerformanceID === performanceID)
+      admittedByThisCamera.set(normalizeDoorCode(code), Date.now());
+    showDoorResult(`Pasa: ${result.ticket.label}, Zona ${result.ticket.zone_name}`, true);
+    updateDoorTicketState(code);
+    await refreshDoorPerformances().catch(() => {});
+  } catch (error) {
+    showDoorResult(error.message, false);
+  }
+}
+
+function closeDoorCamera() {
+  doorCameraRequestID += 1;
+  admittedByThisCamera.clear();
+  sessionStorage.removeItem(doorCameraRequestedKey);
+  stopDoorScanner();
+  stopDoorScanner = () => {};
+  find("#door-camera-controls").hidden = true;
+  find("#door-camera").hidden = false;
+  find("#door-camera").disabled = false;
+}
+
+async function openDoorCamera(requestID) {
+  find("#door-camera").hidden = true;
+  find("#door-camera-controls").hidden = false;
+  const stop = await startScanner(find("#door-camera-view"), {
+    onCode: (code) => {
+      const normalized = normalizeDoorCode(code);
+      const admittedAt = admittedByThisCamera.get(normalized);
+      if (admittedAt !== undefined) {
+        if (Date.now() - admittedAt < 5000) return;
+        admittedByThisCamera.delete(normalized);
+      }
+      void checkDoorCode(code, { fromCamera: true });
+    },
+    onProblem: (message) => {
+      closeDoorCamera();
+      find("#door-camera-problem").textContent = message;
+      find("#door-camera-problem").hidden = false;
+    },
+  });
+  if (requestID !== doorCameraRequestID || find("#door-camera-controls").hidden) stop();
+  else stopDoorScanner = stop;
+}
+
+async function requestDoorCamera() {
+  await doorPerformancesReady;
+  if (!currentDoorPerformanceID) {
+    showDoorResult("Elige una función.", false);
+    return;
+  }
+  const requestID = ++doorCameraRequestID;
+  sessionStorage.setItem(teamTabKey, "door");
+  sessionStorage.setItem(doorCameraRequestedKey, "true");
+  find("#door-camera").disabled = true;
+  find("#door-camera-problem").hidden = true;
+  try {
+    const allowed = await askCamera();
+    if (requestID !== doorCameraRequestID) return;
+    sessionStorage.removeItem(doorCameraRequestedKey);
+    if (!allowed) {
+      find("#door-camera-problem").textContent = "Sin cámara: escribe el código o el folio.";
+      find("#door-camera-problem").hidden = false;
+      return;
+    }
+    await openDoorCamera(requestID);
+  } catch {
+    if (requestID !== doorCameraRequestID) return;
+    sessionStorage.removeItem(doorCameraRequestedKey);
+    find("#door-camera-problem").textContent = "Sin cámara: escribe el código o el folio.";
+    find("#door-camera-problem").hidden = false;
+  } finally {
+    if (requestID === doorCameraRequestID) find("#door-camera").disabled = false;
+  }
 }
 
 function discountOptions(select, selected = "") {
@@ -315,12 +535,13 @@ async function load() {
     call("GET", "api/team/discounts"),
   ]);
   discounts = discountList.discounts ?? [];
-  renderDiscounts();
   const performances = catalogue.performances ?? [];
+  renderDiscounts();
+  loadDoorPerformancesInBackground();
+  const sales = await loadSales();
   renderPerformances(performances);
   find("#sales-section").hidden = false;
   find("#retry").hidden = true;
-  const sales = await loadSales();
   const hasResumableSale = (sales?.sales ?? []).some((sale) => Boolean(sale.proposal_id));
   const hasWork = performances.length > 0 || hasResumableSale;
   const emptyState = find("#empty-state");
@@ -328,8 +549,43 @@ async function load() {
     ? ""
     : "No hay funciones a la venta. Agrégalas en el panel de Butaca.";
   emptyState.hidden = hasWork;
+  setTeamTab(sessionStorage.getItem(teamTabKey) === "door" ? "door" : "sales", false);
   return hasWork;
 }
+
+find("#sales-tab").addEventListener("click", () => setTeamTab("sales"));
+find("#door-tab").addEventListener("click", () => setTeamTab("door"));
+find("#door-retry").addEventListener("click", loadDoorPerformancesInBackground);
+for (const tab of [find("#sales-tab"), find("#door-tab")]) {
+  tab.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const next = tab.id === "sales-tab" ? find("#door-tab") : find("#sales-tab");
+    setTeamTab(next.id === "door-tab" ? "door" : "sales");
+    next.focus();
+  });
+}
+
+find("#door-performance").addEventListener("change", (event) => {
+  currentDoorPerformanceID = event.target.value;
+  admittedByThisCamera.clear();
+  if (currentDoorPerformanceID)
+    sessionStorage.setItem(doorPerformanceKey, currentDoorPerformanceID);
+  else sessionStorage.removeItem(doorPerformanceKey);
+  renderDoorCounter();
+  clearDoorResult();
+});
+
+find("#door-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = find("#door-code");
+  const code = input.value;
+  input.value = "";
+  void checkDoorCode(code);
+});
+
+find("#door-camera").addEventListener("click", () => void requestDoorCamera());
+find("#door-camera-close").addEventListener("click", closeDoorCamera);
 
 find("#back-to-performances").addEventListener("click", () => {
   currentPerformance = undefined;
@@ -414,7 +670,9 @@ async function start() {
   await attempt(async () => {
     hasWork = await load();
   });
-  if (hasWork !== false) ready();
+  const cameraPending = sessionStorage.getItem(doorCameraRequestedKey) === "true";
+  if (hasWork !== false || cameraPending) ready();
+  if (cameraPending) void requestDoorCamera();
 }
 
 start();
