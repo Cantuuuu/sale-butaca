@@ -53,6 +53,143 @@ async function reopenCustomer(page: Page) {
   return customer;
 }
 
+test("un pedido sin boletos solo ofrece la devolución", async ({ browser }) => {
+  const ownerContext = await browser.newContext();
+  const owner = await ownerContext.newPage();
+  const panel = await openMerchantScreen(owner, "butaca");
+  const stamp = String(Date.now());
+  const hallName = `Sala cupo ${stamp}`;
+  const showTitle = `Cupo ${stamp}`;
+  await createHall(panel, hallName);
+  await createShow(panel, showTitle);
+  await createPerformance(panel, showTitle, hallName, 2);
+
+  await owner.route("**/api/panel/performances/**", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (route.request().method() !== "GET" || pathname.split("/").length !== 5) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "on_sale",
+        sold_count: 1,
+        admitted_count: 0,
+        paid_count: 1,
+        paid_total_cents: 2000,
+        outside_count: 0,
+        outside_total_cents: 0,
+        tickets: [],
+        by_point: [],
+        by_member: [],
+        by_discount: [],
+        needs_seat: [
+          {
+            order_id: "018e3a59-31ad-7b30-9a34-6e2ae10d3a99",
+            folio: "GEN234",
+            missing_seats: 1,
+            total_cents: 2000,
+            tickets: [],
+          },
+        ],
+        refunds: [],
+      }),
+    });
+  });
+  await panel
+    .locator("article.function-card")
+    .filter({ hasText: showTitle })
+    .getByRole("button", { name: "Ver vendidos" })
+    .click();
+  const order = panel.locator("#needs-seat article").filter({ hasText: "GEN234" });
+  await expect(order).toBeVisible();
+  await expect(order.getByRole("button")).toHaveCount(1);
+  await expect(order.getByRole("button", { name: "Devolverle" })).toBeVisible();
+
+  await ownerContext.close();
+});
+
+test("explica las devoluciones y no ofrece retomar un pago cancelado", async ({ browser }) => {
+  const customerContext = await browser.newContext();
+  await customerContext.addInitScript(() => {
+    const installID = new URLSearchParams(location.search).get("install_id");
+    if (installID) localStorage.setItem(`butaca:${installID}`, JSON.stringify(["token-demo"]));
+  });
+  await customerContext.route("**/api/my-orders", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        orders: [
+          {
+            status: "held",
+            performance_status: "cancelled",
+            refund_requested: false,
+            show_title: "Función pendiente cancelada",
+            hall_name: "Sala",
+            starts_at: "2026-12-16T20:00:00Z",
+            folio: "CAN234",
+            tickets: [],
+          },
+          {
+            status: "paid",
+            performance_status: "cancelled",
+            refund_requested: false,
+            show_title: "Función pagada cancelada",
+            hall_name: "Sala",
+            starts_at: "2026-12-16T20:00:00Z",
+            folio: "PAG234",
+            tickets: [],
+          },
+          {
+            status: "paid",
+            performance_status: "on_sale",
+            refund_requested: true,
+            show_title: "Devolución pendiente",
+            hall_name: "Sala",
+            starts_at: "2026-12-16T20:00:00Z",
+            folio: "REF234",
+            tickets: [
+              {
+                label: "A1",
+                zone: 1,
+                zone_name: "General",
+                price_cents: 2000,
+                discount_name: "",
+                discount_percent: 0,
+                code: "DEMO-TICKET-CODE",
+                has_seat: true,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+  });
+  const customerPage = await customerContext.newPage();
+  const customer = await openCustomerScreen(customerPage, "butaca");
+  await expect(customer.locator(".order-card")).toHaveCount(3);
+
+  const unpaid = customer.locator(".order-card").filter({ hasText: "Función pendiente cancelada" });
+  await expect(unpaid).toContainText("Función cancelada.");
+  await expect(unpaid).not.toContainText("Pide tu devolución");
+  await expect(unpaid.getByRole("button")).toHaveCount(0);
+
+  const paid = customer.locator(".order-card").filter({ hasText: "Función pagada cancelada" });
+  await expect(paid).toContainText("Función cancelada. Pide tu devolución con tu folio PAG234.");
+
+  const refund = customer.locator(".order-card").filter({ hasText: "Devolución pendiente" });
+  await expect(refund).toContainText(
+    "Esta compra se va a devolver. Pide tu devolución con tu folio REF234.",
+  );
+  await expect(refund.locator(".ticket-card")).toHaveCount(0);
+  await expect(refund.getByRole("img", { name: /QR de boleto/ })).toHaveCount(0);
+
+  await customerContext.close();
+});
+
 test("nombra a la persona de taquilla y la incluye en el reporte", async ({ browser }) => {
   const stamp = String(Date.now());
   const hallName = `Sala equipo ${stamp}`;
@@ -219,7 +356,18 @@ test("cancela una función, registra la devolución y oculta el QR", async ({ br
   await ownerPerformance.getByRole("button", { name: "Cancelar función" }).click();
   expect((await cancelResponsePromise).status()).toBe(200);
   await expect(ownerPerformance).toContainText("Función cancelada.");
+  const salesResponsePromise = owner.waitForResponse(
+    (response) =>
+      response.url().includes("/api/panel/performances/") &&
+      response.request().method() === "GET" &&
+      !response.url().endsWith("/map"),
+  );
   await ownerPerformance.getByRole("button", { name: "Ver vendidos" }).click();
+  const salesResponse = await salesResponsePromise;
+  expect(salesResponse.status()).toBe(200);
+  const sales = await salesResponse.json();
+  expect(sales.status).toBe("cancelled");
+  expect(sales.refunds?.length).toBe(1);
   await expect(panel.locator("#report-status")).toHaveText("Función cancelada.");
   const refund = panel.locator("#refunds-pending").getByRole("button", { name: "Ya le devolví" });
   await expect(refund).toBeVisible();

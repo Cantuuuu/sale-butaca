@@ -76,7 +76,13 @@ function renderOrders(orders) {
       continue;
     }
     if (order.performance_status === "cancelled") {
-      add(card, "p", `Función cancelada. Pide tu devolución con tu folio ${order.folio}.`);
+      add(
+        card,
+        "p",
+        order.status === "paid" || order.status === "outside"
+          ? `Función cancelada. Pide tu devolución con tu folio ${order.folio}.`
+          : "Función cancelada.",
+      );
       continue;
     }
     if (order.status === "held") {
