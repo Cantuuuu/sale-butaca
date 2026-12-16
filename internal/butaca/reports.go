@@ -204,12 +204,11 @@ func (s *Service) ordersWithoutSeats(ctx context.Context, install, performance u
 	rows, err := s.db.Query(ctx, `
 		SELECT o.id, o.folio, count(t.id)::int, o.total_cents
 		FROM orders o
-		JOIN halls h ON h.install_id = o.install_id AND h.id = o.hall_id
 		JOIN performances p ON p.install_id = o.install_id AND p.id = o.performance_id
 		JOIN tickets t ON t.install_id = o.install_id AND t.order_id = o.id
 		WHERE o.install_id = $1 AND o.performance_id = $2 AND o.needs_seat
 			AND o.status IN ('paid', 'outside') AND NOT o.refund_requested
-			AND p.status = 'on_sale' AND h.type = 'seated' AND t.seat_id IS NULL
+			AND p.status = 'on_sale' AND t.seat_id IS NULL
 		GROUP BY o.install_id, o.id
 		ORDER BY o.paid_at, o.folio`, install, performance)
 	if err != nil {

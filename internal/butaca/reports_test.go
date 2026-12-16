@@ -432,6 +432,76 @@ func TestRefundRequestedOrderCannotBeReassigned(t *testing.T) {
 	}
 }
 
+func TestLateGeneralAdmissionPaymentAppearsForRefund(t *testing.T) {
+	m := newButacaModule(t)
+	install := uuid.New()
+	hallID, err := m.service.saveHall(t.Context(), install, HallInput{
+		Name: "Cupo general", Type: "general", Capacity: 1,
+	}, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	showID, err := m.service.addShow(t.Context(), install, ShowInput{Title: "Función general"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	location, err := time.LoadLocation(defaultTimeZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	performanceID, err := m.service.addPerformance(t.Context(), install, PerformanceInput{
+		ShowID: showID, HallID: hallID,
+		StartsAt: time.Now().Add(48 * time.Hour).In(location).Format("2006-01-02T15:04"),
+		Prices:   map[int]int64{1: 2500},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	late, err := m.service.Propose(t.Context(), sale.Customer{InstallID: install}, "", PurchaseInput{
+		PerformanceID: performanceID, Quantity: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE seat_claims SET until = now() - interval '1 second'
+		WHERE install_id = $1 AND performance_id = $2 AND order_id = $3`,
+		install, performanceID, late.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.service.Propose(t.Context(), sale.Customer{InstallID: install}, "", PurchaseInput{
+		PerformanceID: performanceID, Quantity: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.paid(t, m.receiver(t), "event-general-late-payment", install, late.OrderID, nil)
+
+	var needsSeat bool
+	if err := m.db.QueryRow(t.Context(),
+		`SELECT needs_seat FROM orders WHERE install_id = $1 AND id = $2`, install, late.OrderID).Scan(&needsSeat); err != nil || !needsSeat {
+		t.Fatalf("el pago tardío no quedó sin lugar: needs_seat=%t, %v", needsSeat, err)
+	}
+
+	m.core.SignIn(&sale.Merchant{InstallID: install})
+	response := m.do(http.MethodGet, "/api/panel/performances/"+performanceID.String(), "")
+	var report performanceReportResponse
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &report) != nil ||
+		len(report.NeedsSeat) != 1 || report.NeedsSeat[0].OrderID != late.OrderID ||
+		report.NeedsSeat[0].MissingSeats != 1 || len(report.NeedsSeat[0].Tickets) != 0 {
+		t.Fatalf("el pedido de cupo general no apareció para devolver: HTTP %d, %s", response.Code, response.Body.String())
+	}
+
+	response = m.do(http.MethodPost, "/api/panel/orders/"+late.OrderID.String()+"/refund-request", "")
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("pedir devolución del cupo general: HTTP %d, %s", response.Code, response.Body.String())
+	}
+	response = m.do(http.MethodGet, "/api/panel/performances/"+performanceID.String(), "")
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &report) != nil ||
+		len(report.NeedsSeat) != 0 || len(report.Refunds) != 1 || report.Refunds[0].OrderID != late.OrderID {
+		t.Fatalf("el reembolso de cupo general no quedó registrado: HTTP %d, %s", response.Code, response.Body.String())
+	}
+}
+
 func TestCancelledPerformanceCannotBeReassigned(t *testing.T) {
 	m := newButacaModule(t)
 	setup := newFixture(t, m, []string{"11"}, 2500)
