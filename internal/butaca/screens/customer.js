@@ -67,6 +67,10 @@ function renderOrders(orders) {
     add(card, "h2", order.show_title);
     add(card, "p", `${order.hall_name} · ${dateAndTime(order.starts_at)}`, "muted");
     add(card, "p", `Folio ${order.folio}`);
+    if (order.refunded) {
+      add(card, "p", `El organizador ya registró tu devolución del folio ${order.folio}.`);
+      continue;
+    }
     if (order.refund_requested) {
       add(
         card,

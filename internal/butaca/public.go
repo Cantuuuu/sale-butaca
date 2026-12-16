@@ -70,6 +70,7 @@ type OrderView struct {
 	Folio             string       `json:"folio"`
 	Status            string       `json:"status"`
 	RefundRequested   bool         `json:"refund_requested"`
+	Refunded          bool         `json:"refunded"`
 	PerformanceStatus string       `json:"performance_status"`
 	ShowTitle         string       `json:"show_title"`
 	HallName          string       `json:"hall_name"`
@@ -275,14 +276,15 @@ func (s *Service) myOrders(ctx context.Context, install uuid.UUID, tokens []stri
 		var order OrderView
 		var performanceID uuid.UUID
 		err = s.db.QueryRow(ctx, `
-			SELECT o.id, o.folio, o.status, o.refund_requested, p.status, sh.title, h.name, p.starts_at, p.id
+			SELECT o.id, o.folio, o.status, o.refund_requested, o.refunded_at IS NOT NULL,
+				p.status, sh.title, h.name, p.starts_at, p.id
 			FROM orders o
 			JOIN performances p ON p.install_id = o.install_id AND p.id = o.performance_id
 			JOIN shows sh ON sh.install_id = p.install_id AND sh.id = p.show_id
 			JOIN halls h ON h.install_id = p.install_id AND h.id = p.hall_id
 			WHERE o.install_id = $1 AND o.order_token_hash = $2`,
 			install, proof[:]).Scan(&order.ID, &order.Folio, &order.Status, &order.RefundRequested,
-			&order.PerformanceStatus, &order.ShowTitle,
+			&order.Refunded, &order.PerformanceStatus, &order.ShowTitle,
 			&order.HallName, &order.StartsAt, &performanceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
