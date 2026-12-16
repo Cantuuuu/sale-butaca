@@ -95,6 +95,8 @@ type PanelData struct {
 	Shows        []ShowView        `json:"shows"`
 	Performances []PerformanceView `json:"performances"`
 	Discounts    []DiscountView    `json:"discounts"`
+	Team         []TeamMemberView  `json:"team"`
+	Points       []PanelPointView  `json:"points"`
 }
 
 type PerformanceSales struct {
@@ -103,8 +105,14 @@ type PerformanceSales struct {
 	PaidTotalCents    int64                   `json:"paid_total_cents"`
 	OutsideCount      int                     `json:"outside_count"`
 	OutsideTotalCents int64                   `json:"outside_total_cents"`
+	AdmittedCount     int                     `json:"admitted_count"`
+	Status            string                  `json:"status"`
 	Tickets           []PerformanceTicketView `json:"tickets"`
 	NeedsSeat         []OrderWithoutSeats     `json:"needs_seat"`
+	ByPoint           []PointSalesView        `json:"by_point"`
+	ByMember          []MemberSalesView       `json:"by_member"`
+	ByDiscount        []DiscountSalesView     `json:"by_discount"`
+	Refunds           []RefundView            `json:"refunds"`
 }
 
 type PerformanceTicketView struct {
@@ -117,9 +125,11 @@ type PerformanceTicketView struct {
 }
 
 type OrderWithoutSeats struct {
-	Folio        string `json:"folio"`
-	MissingSeats int    `json:"missing_seats"`
-	TotalCents   int64  `json:"total_cents"`
+	OrderID      uuid.UUID             `json:"order_id"`
+	Folio        string                `json:"folio"`
+	MissingSeats int                   `json:"missing_seats"`
+	TotalCents   int64                 `json:"total_cents"`
+	Tickets      []NeedsSeatTicketView `json:"tickets"`
 }
 
 func (s *Service) setTimeZone(ctx context.Context, install uuid.UUID, name string) error {
@@ -150,7 +160,11 @@ func (s *Service) timeZone(ctx context.Context, install uuid.UUID) (string, erro
 }
 
 func (s *Service) panelData(ctx context.Context, install uuid.UUID) (PanelData, error) {
-	data := PanelData{TimeZones: mexicoTimeZones}
+	data := PanelData{
+		TimeZones: mexicoTimeZones,
+		Team:      []TeamMemberView{},
+		Points:    []PanelPointView{},
+	}
 	var err error
 	if data.TimeZone, err = s.timeZone(ctx, install); err != nil {
 		return PanelData{}, err
@@ -165,6 +179,12 @@ func (s *Service) panelData(ctx context.Context, install uuid.UUID) (PanelData, 
 		return PanelData{}, err
 	}
 	if data.Discounts, err = s.discounts(ctx, install); err != nil {
+		return PanelData{}, err
+	}
+	if data.Team, err = s.teamMembers(ctx, install); err != nil {
+		return PanelData{}, err
+	}
+	if data.Points, err = s.panelPoints(ctx, install); err != nil {
 		return PanelData{}, err
 	}
 	return data, nil
@@ -590,12 +610,27 @@ func (s *Service) addPerformance(ctx context.Context, install uuid.UUID, input P
 }
 
 func (s *Service) performanceSales(ctx context.Context, install, performance uuid.UUID) (PerformanceSales, error) {
-	var result PerformanceSales
+	result := PerformanceSales{
+		Tickets:    []PerformanceTicketView{},
+		NeedsSeat:  []OrderWithoutSeats{},
+		ByPoint:    []PointSalesView{},
+		ByMember:   []MemberSalesView{},
+		ByDiscount: []DiscountSalesView{},
+		Refunds:    []RefundView{},
+	}
+	if err := s.db.QueryRow(ctx, `
+		SELECT status FROM performances WHERE install_id = $1 AND id = $2`,
+		install, performance).Scan(&result.Status); errors.Is(err, pgx.ErrNoRows) {
+		return PerformanceSales{}, ErrNotFound
+	} else if err != nil {
+		return PerformanceSales{}, fmt.Errorf("leer la función del reporte: %w", err)
+	}
 	if err := s.db.QueryRow(ctx, `
 		SELECT count(t.id)::int,
 			count(t.id) FILTER (WHERE o.status = 'paid')::int,
 			coalesce(sum(t.price_cents) FILTER (WHERE o.status = 'paid'), 0),
 			count(t.id) FILTER (WHERE o.status = 'outside')::int,
+			count(t.id) FILTER (WHERE t.checked_in_at IS NOT NULL)::int,
 			coalesce((
 				SELECT sum(outside_order.paid_amount_cents)
 				FROM orders outside_order
@@ -606,7 +641,7 @@ func (s *Service) performanceSales(ctx context.Context, install, performance uui
 		JOIN orders o ON o.install_id = t.install_id AND o.id = t.order_id
 		WHERE t.install_id = $1 AND t.performance_id = $2 AND o.status IN ('paid', 'outside')`,
 		install, performance).Scan(&result.SoldCount, &result.PaidCount, &result.PaidTotalCents,
-		&result.OutsideCount, &result.OutsideTotalCents); err != nil {
+		&result.OutsideCount, &result.AdmittedCount, &result.OutsideTotalCents); err != nil {
 		return PerformanceSales{}, fmt.Errorf("contar boletos: %w", err)
 	}
 	ticketRows, err := s.db.Query(ctx, `
@@ -634,26 +669,20 @@ func (s *Service) performanceSales(ctx context.Context, install, performance uui
 		return PerformanceSales{}, fmt.Errorf("leer los boletos vendidos: %w", err)
 	}
 	ticketRows.Close()
-	rows, err := s.db.Query(ctx, `
-		SELECT o.folio, count(*) FILTER (WHERE t.seat_id IS NULL)::int, o.total_cents
-		FROM orders o
-		JOIN tickets t ON t.install_id = o.install_id AND t.order_id = o.id
-		WHERE o.install_id = $1 AND o.performance_id = $2 AND o.needs_seat AND o.status IN ('paid', 'outside')
-		GROUP BY o.install_id, o.id
-		ORDER BY o.paid_at, o.folio`, install, performance)
-	if err != nil {
-		return PerformanceSales{}, fmt.Errorf("leer pedidos sin butaca: %w", err)
+	if result.ByPoint, err = s.salesByPoint(ctx, install, performance); err != nil {
+		return PerformanceSales{}, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var order OrderWithoutSeats
-		if err := rows.Scan(&order.Folio, &order.MissingSeats, &order.TotalCents); err != nil {
-			return PerformanceSales{}, fmt.Errorf("leer pedidos sin butaca: %w", err)
-		}
-		result.NeedsSeat = append(result.NeedsSeat, order)
+	if result.ByMember, err = s.salesByMember(ctx, install, performance); err != nil {
+		return PerformanceSales{}, err
 	}
-	if err := rows.Err(); err != nil {
-		return PerformanceSales{}, fmt.Errorf("leer pedidos sin butaca: %w", err)
+	if result.ByDiscount, err = s.salesByDiscount(ctx, install, performance); err != nil {
+		return PerformanceSales{}, err
+	}
+	if result.Refunds, err = s.refunds(ctx, install, performance, result.Status); err != nil {
+		return PerformanceSales{}, err
+	}
+	if result.NeedsSeat, err = s.ordersWithoutSeats(ctx, install, performance); err != nil {
+		return PerformanceSales{}, err
 	}
 	return result, nil
 }

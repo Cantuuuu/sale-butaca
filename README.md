@@ -1,74 +1,52 @@
-<img src=".github/readme/portada.png" width="100%" alt="SALE. Módulos hechos por ti: dale algo más a cada pago.">
+# Butaca
 
-# Módulos para SALE
+Butaca te ayuda a organizar funciones de teatro y eventos: configura salas, publica obras y horarios, vende boletos y registra entradas. SALE presenta y procesa los pagos; las devoluciones las haces tú desde tu banco o en efectivo.
 
-**[Empieza](#empieza)** · **[Con Claude](#hazlo-tuyo-con-claude)** · **[A mano](#o-hazlo-a-mano)** · **[Comandos](#comandos)** · **[Publicar](#para-publicarlo)** · **[El contrato](kit/contract/README.md)**
+Mapa de límites y hallazgos: [FRONTERA.md](FRONTERA.md).
 
-SALE es una forma de pagar con CoDi en México: escaneas un QR, aceptas en la app de tu banco y listo.
-Un **módulo** le agrega algo a ese pago: un menú, propina, puntos, un lector de códigos de barras para la caja. Vive en tu servidor y se conecta a SALE por red.
+## Público
 
-Este repositorio trae todo para hacer el tuyo: un módulo de ejemplo que funciona (Butaca), el contrato, piezas listas y **SALE completo en tu computadora**, con banco y dinero de mentira.
+Quien escanea el QR del cartel puede elegir una función, seleccionar butacas y pagar desde SALE. En el panel puedes ligar cada QR a una obra para abrir sus funciones directamente.
 
-<img src=".github/readme/pasos.png" width="100%" alt="1. Tu módulo dice cuánto. 2. SALE manda el cobro. 3. SALE te avisa que ya pagaron.">
+![Mapa de butacas para elegir boletos](docs/butaca-publico-mapa.png)
 
-## Empieza
+## Taquilla
+
+Tu equipo puede elegir una función, seleccionar butacas, aplicar descuentos y proponer el total a SALE. Butaca registra la venta cuando SALE avisa que se pagó, incluso si el pago fue en efectivo.
+
+![Selección de butacas en taquilla](docs/butaca-taquilla.png)
+
+## Puerta
+
+El equipo busca un folio o escanea el QR de cada boleto para verificarlo y registrar la entrada. Si una función se canceló, Butaca avisa antes de admitir el boleto.
+
+## Panel
+
+Configura salas, obras, funciones, descuentos, nombres del equipo y enlaces entre QR y obras. Revisa boletos vendidos, entradas, ventas por QR, por persona y con descuento. También puedes cancelar funciones, llevar el seguimiento de devoluciones manuales y asignar butacas pendientes.
+
+![Reporte de una función en el panel](docs/butaca-panel-reporte.png)
+
+Para regenerar estas capturas con datos de demostración, deja `make dev` corriendo y ejecuta:
+
+```sh
+cd e2e && BUTACA_DOCS=1 pnpm exec playwright test docs.spec.ts
+```
+
+## Revisión de la ficha por SALE
+
+`sale.module.json` describe las pantallas y los eventos que Butaca necesita. SALE revisa la ficha, el código, los datos que guarda y los servicios que usa antes de verificar el módulo. Butaca no recibe datos de tarjetas ni mueve dinero: SALE gestiona el pago y avisa cuando se completa.
+
+## Probarlo con `make dev`
 
 Necesitas [Docker](https://www.docker.com), [Go 1.27](https://go.dev), [Node 24](https://nodejs.org) y [pnpm](https://pnpm.io).
 
-1. Crea tu repositorio con el botón **Use this template** y clónalo.
-2. Instala las pruebas y su navegador: `cd e2e && pnpm install && pnpm exec playwright install chromium && cd ..`
-3. Corre `make dev` y abre **http://localhost:8780**.
+1. Corre `make dev` y abre **http://localhost:8780**.
+2. En el tablero de SALE, entra como comercio a Butaca y crea una sala, una obra y una función.
+3. Abre la pantalla pública para elegir butaca y termina el pago con el banco de prueba.
+4. Entra a Taquilla para hacer una venta de equipo y a Puerta para admitir un boleto por folio o QR.
+5. Vuelve al Panel para consultar el reporte y revisar las devoluciones.
 
-En ese tablero pagas como cliente, aceptas el cobro como si fueras el banco, entras como comercio y ves cada evento que recibe tu módulo.
-
-### En Windows
-
-Corre todo en **Git Bash**, que viene con [Git para Windows](https://git-scm.com/download/win): el `Makefile` necesita bash. `make` no viene incluido; instálalo con Go desde PowerShell:
-
-```text
-winget install GoLang.Go ezwinports.make
-```
-
-Luego cierra y vuelve a abrir Git Bash. Si no encuentra `make`, corre `where.exe make` en PowerShell y agrega esa carpeta a tu `PATH` en `~/.bashrc`.
-
-Sin compilador de C, `make test` corre sin `-race`. El repositorio ya pide finales de línea LF (`.gitattributes`), así que no cambies `core.autocrlf`.
-
-## Hazlo tuyo con Claude
-
-<img src=".github/readme/claude.gif" width="100%" alt="Claude Code: tú lo dices, Claude lo hace. La mascota de Claude Code arma cuatro módulos en un celular: un menú, una reserva con anticipo, una tarjeta de sellos y un lector de códigos de barras para la caja.">
-
-Copia este prompt, pégalo en [Claude Code](https://claude.com/claude-code) y cambia la última línea por tu idea:
-
-```text
-Ayúdame a crear un módulo para SALE a partir de esta plantilla:
-https://github.com/sale-mx/sale-modulo
-
-Si todavía no la tengo en esta carpeta, crea mi repositorio desde ella y clónalo.
-Antes de empezar lee README.md, CLAUDE.md y kit/contract/capabilities.md, y trabaja como dicen.
-
-Lo que quiero: [describe tu idea con tus palabras]
-```
-
-Primero te dice si se puede. Luego lo planea contigo, lo construye con pruebas y lo revisa. Al final cambia este README por uno de tu módulo, con capturas de tus pantallas.
-
-## O hazlo a mano
-
-| Dónde                | Qué                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| `sale.module.json`   | La ficha: nombre, ícono, pantallas y cómo te buscan. **Cambia el `id`**              |
-| `internal/butaca/`   | El módulo de ejemplo. Sustitúyelo por el tuyo                                        |
-| `migrations/`        | Sus tablas                                                                           |
-| `e2e/butaca.spec.ts` | Su prueba de punta a punta                                                           |
-| `kit/contract/`      | El contrato. Empieza por [lo que se puede y lo que no](kit/contract/capabilities.md) |
-| `kit/sale/`          | Piezas listas: firma, eventos, pantallas, estilos                                    |
-
-¿Otro lenguaje? También: el contrato es solo HTTP. Conserva `kit/`, `dev/`, `e2e/` y `sale.module.json`, escucha en el puerto 8782 y publica tu ficha. En el `Makefile` cambia lo que corren `run`, `check`, `test` y `audit`, y en `.github/actions/preparar` cambia Go por lo tuyo. `make e2e` te dice si cumples el contrato.
-
-### Que se vea bien en cualquier ancho
-
-Tu pantalla se acomoda sola al marco donde la abre SALE: de **320 a 1440 px** de ancho, y bajito si giran el teléfono.
-`ui/sale.css` ya deja textos y campos en una columna que no se estira. Para usar todo el ancho pon `class="full"` en `body`, y `class="columns"` en una lista para repartirla en columnas. Lo demás, con `@media (min-width: …)`: ahí mide el marco, no la ventana.
-`expectFits`, en `kit/e2e/sale.ts`, falla si algo se sale por un lado.
+Los pagos de prueba no mueven dinero real. Deja `make dev` corriendo mientras pruebas el módulo.
 
 ## Comandos
 
@@ -88,17 +66,6 @@ Tu pantalla se acomoda sola al marco donde la abre SALE: de **320 a 1440 px** de
 `make conforme` revisa la ficha y el ícono como SALE, menos lo que solo ve el registro: que el `id` y el nombre estén libres y que tu dirección sea https en internet. En `make dev` tu módulo sale como verificado y hecho por SALE; en SALE de verdad empieza "No verificado" y con tu nombre.
 
 Cada módulo tiene su propia base, pero SALE atiende a uno a la vez: al último en el que corriste `make dev`. Antes, detén el `make run` del otro; si se te olvida, `make` te avisa.
-
-## Siempre al día
-
-Cada día, la acción **actualizar** de tu repositorio busca una versión nueva del kit, que trae también la de SALE con la que corren tus pruebas (`kit/sale-dev.env`). Si tus pruebas pasan, la guarda en `main`. Si no pasan, no cambia nada y GitHub te avisa.
-
-En un repositorio público, GitHub apaga la acción tras 60 días sin cambios. `make dev` te avisa cuando tu SALE tiene más de 30 días: vuelve a encenderla en la pestaña **Actions**, en **actualizar**, con **Enable workflow**.
-
-El kit no toca tus archivos. Lo que cambia en ellos (el `Makefile`, `e2e/sale.ts`, `CLAUDE.md`…) y cómo seguir si tus pruebas dejan de pasar está en [kit/CAMBIOS.md](kit/CAMBIOS.md). `make kit` te muestra lo nuevo, y la acción lo escribe en su commit.
-
-> [!IMPORTANT]
-> Por eso **no edites `kit/`**: se reemplaza completo.
 
 ## Para publicarlo
 
@@ -125,6 +92,4 @@ Si después cambias la ficha (nombre, ícono, pantallas, eventos o lo que pides)
 
 ## Licencia
 
-El código es [MIT](LICENSE). El nombre, el logo y las ilustraciones de SALE no están incluidos (tampoco las imágenes de `.github/readme/`: bórralas en tu módulo y usa `README.modulo.md`), y SALE compilado (`ghcr.io/sale-mx/sale-dev`) es solo para desarrollar y probar módulos.
-
-Claude, su logo y su mascota son marcas de Anthropic. SALE no está afiliado a Anthropic ni cuenta con su respaldo.
+El código de Butaca está bajo la licencia [MIT](LICENSE). El nombre, el logo y las ilustraciones de SALE no forman parte de este proyecto. La imagen `ghcr.io/sale-mx/sale-dev` sirve solo para desarrollar y probar módulos.

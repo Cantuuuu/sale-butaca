@@ -15,9 +15,10 @@ const timeZoneNames = {
   "America/Ojinaga": "Ojinaga",
   "America/Tijuana": "Tijuana",
 };
-let data = { halls: [], shows: [], performances: [], discounts: [] };
+let data = { halls: [], shows: [], performances: [], discounts: [], team: [], points: [] };
 let gridRows = Array.from({ length: 5 }, () => "11111111");
 let selectedZone = "1";
+let selectedSalesPerformance;
 
 function add(parent, tag, text, className) {
   const child = document.createElement(tag);
@@ -236,6 +237,70 @@ function renderShows() {
   }
 }
 
+function renderTeamMembers() {
+  const container = find("#team-members");
+  container.replaceChildren();
+  const members = data.team ?? [];
+  if (members.length === 0) {
+    add(container, "p", "Aún no hay actividad del equipo.", "muted");
+    return;
+  }
+  for (const member of members) {
+    const card = add(container, "article", null, "team-sale-card");
+    add(card, "h3", member.name || "Sin nombre");
+    add(card, "p", `Abrió la taquilla el ${formatDate(member.last_seen)}`, "muted");
+    add(card, "p", `Vendió ${member.sold_tickets} · Dejó pasar ${member.admitted_tickets}`);
+    const form = add(card, "form", null, "inline-form");
+    const label = add(form, "label", "Nombre");
+    const input = add(label, "input");
+    input.maxLength = 40;
+    input.value = member.name ?? "";
+    const save = add(form, "button", "Guardar nombre", "secondary");
+    save.type = "submit";
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      attempt(async () => {
+        await call("PUT", `api/panel/team/${encodeURIComponent(member.key)}`, {
+          name: input.value,
+        });
+        await load();
+      });
+    });
+  }
+}
+
+function renderPanelPoints() {
+  const container = find("#panel-points");
+  container.replaceChildren();
+  const points = data.points ?? [];
+  if (points.length === 0) {
+    add(container, "p", "Aún no hay actividad en tus QR.", "muted");
+    return;
+  }
+  for (const point of points) {
+    const card = add(container, "article", null, "team-sale-card");
+    add(card, "h3", point.name);
+    add(card, "p", `Última actividad: ${formatDate(point.last_seen)}`, "muted");
+    const label = add(card, "label", "Obra");
+    const select = add(label, "select");
+    const unlinked = add(select, "option", "Sin obra");
+    unlinked.value = "";
+    for (const show of data.shows) {
+      const option = add(select, "option", show.title);
+      option.value = show.id;
+    }
+    select.value = point.show_id ?? "";
+    select.addEventListener("change", () =>
+      attempt(async () => {
+        await call("PUT", `api/panel/points/${point.point_id}/show`, {
+          show_id: select.value || null,
+        });
+        await load();
+      }),
+    );
+  }
+}
+
 function resetDiscountForm() {
   find("#discount-form").reset();
   find("#discount-id").value = "";
@@ -317,15 +382,32 @@ function renderPerformances() {
         .map((price) => `${price.zone_name}: ${pesos(price.amount_cents)}`)
         .join(" · "),
     );
+    if (performance.status === "cancelled") add(card, "p", "Función cancelada.", "muted");
     const view = add(card, "button", "Ver vendidos", "secondary");
     view.type = "button";
     view.addEventListener("click", () => attempt(() => loadSales(performance.id)));
+    if (performance.status === "on_sale") {
+      const cancel = add(card, "button", "Cancelar función", "secondary");
+      cancel.type = "button";
+      cancel.addEventListener("click", () =>
+        attempt(async () => {
+          if (!window.confirm("¿Cancelar esta función? Podrás marcar sus pagos para devolución."))
+            return;
+          await call("POST", `api/panel/performances/${performance.id}/cancel`);
+          await load();
+        }),
+      );
+    }
   }
 }
 
 async function loadSales(id) {
+  selectedSalesPerformance = id;
   const sales = await call("GET", `api/panel/performances/${id}`);
   find("#sold-count").textContent = `${sales.sold_count} boletos vendidos`;
+  find("#admission-count").textContent = `Entraron ${sales.admitted_count} de ${sales.sold_count}`;
+  find("#report-status").textContent =
+    sales.status === "cancelled" ? "Función cancelada." : "Función a la venta.";
   find("#paid-sales").textContent =
     `${sales.paid_count} boletos · ${pesos(sales.paid_total_cents)}`;
   find("#outside-sales").textContent =
@@ -348,16 +430,148 @@ async function loadSales(id) {
       );
     }
   }
+  const points = find("#sales-by-point");
+  points.replaceChildren();
+  if ((sales.by_point ?? []).length === 0) {
+    add(points, "p", "Aún no hay ventas.", "muted");
+  } else {
+    for (const point of sales.by_point) {
+      add(
+        points,
+        "p",
+        `${point.name} · ${point.tickets} boletos · SALE ${pesos(point.sale_cents)} · Efectivo ${pesos(point.outside_cents)}`,
+      );
+    }
+  }
+  const members = find("#sales-by-member");
+  members.replaceChildren();
+  if ((sales.by_member ?? []).length === 0) {
+    add(members, "p", "Aún no hay ventas del equipo.", "muted");
+  } else {
+    for (const member of sales.by_member) {
+      add(
+        members,
+        "p",
+        `${member.name} · Vendió ${member.sold_tickets} por ${pesos(member.sold_cents)} · Dejó pasar ${member.admitted}`,
+      );
+    }
+  }
+  const discounts = find("#sales-by-discount");
+  discounts.replaceChildren();
+  if ((sales.by_discount ?? []).length === 0) {
+    add(discounts, "p", "Aún no hay boletos con descuento.", "muted");
+  } else {
+    for (const discount of sales.by_discount) {
+      add(discounts, "p", `${discount.name} ${discount.percent}% · ${discount.tickets} boletos`);
+    }
+  }
   const list = find("#needs-seat");
   list.replaceChildren();
-  if ((sales.needs_seat ?? []).length === 0) {
+  if (sales.status === "cancelled" && (sales.needs_seat ?? []).length > 0) {
+    add(list, "p", "La función está cancelada. Revisa las devoluciones.", "muted");
+  } else if ((sales.needs_seat ?? []).length === 0) {
     add(list, "p", "No hay pedidos que necesiten butaca.", "muted");
   } else {
     for (const order of sales.needs_seat) {
-      add(list, "p", `Folio ${order.folio} · ${order.missing_seats} sin butaca`);
+      const card = add(list, "article", null, "team-sale-card");
+      add(card, "h4", `Folio ${order.folio} · ${order.missing_seats} sin butaca`);
+      add(card, "p", `Total ${pesos(order.total_cents)}`);
+      for (const ticket of order.tickets ?? []) {
+        const ticketRow = add(card, "div", null, "inline-form");
+        add(ticketRow, "p", `Boleto sin butaca · ${ticket.zone_name}`);
+        const choose = add(ticketRow, "button", "Elegir butaca", "secondary");
+        choose.type = "button";
+        const mapContainer = add(card, "div", null, "seat-map");
+        mapContainer.hidden = true;
+        choose.addEventListener("click", () =>
+          attempt(async () => {
+            const map = await call("GET", `api/panel/performances/${id}/map`);
+            mapContainer.hidden = false;
+            renderReassignmentMap(mapContainer, map, ticket, id);
+          }),
+        );
+      }
+      const requestRefund = add(card, "button", "Devolverle", "secondary");
+      requestRefund.type = "button";
+      requestRefund.addEventListener("click", () =>
+        attempt(async () => {
+          await call("POST", `api/panel/orders/${order.order_id}/refund-request`);
+          await loadSales(id);
+        }),
+      );
     }
   }
+  renderRefunds("refunds-pending", sales.refunds, false);
+  renderRefunds("refunds-done", sales.refunds, true);
   find("#sales-detail").hidden = false;
+}
+
+function renderReassignmentMap(container, map, ticket, performanceID) {
+  container.replaceChildren();
+  for (const row of map.rows ?? []) {
+    const rowElement = add(container, "div", null, "map-row");
+    add(rowElement, "span", row.label, "row-label");
+    for (const cell of row.cells) {
+      if (cell.aisle) {
+        add(rowElement, "span", "", "aisle");
+        continue;
+      }
+      const label = `${cell.label} · ${pesos(cell.amount_cents)}`;
+      const seat = add(rowElement, "button", label, "seat");
+      seat.type = "button";
+      seat.disabled = !cell.available;
+      seat.setAttribute(
+        "aria-label",
+        `Fila ${row.label}, butaca ${cell.label}, zona ${cell.zone_name}, ${pesos(cell.amount_cents)}${cell.available ? "" : ", ocupada"}`,
+      );
+      if (cell.available && cell.seat_id) {
+        seat.addEventListener("click", () =>
+          attempt(async () => {
+            await call("POST", `api/panel/tickets/${ticket.ticket_id}/seat`, {
+              seat_id: cell.seat_id,
+            });
+            await loadSales(performanceID);
+          }),
+        );
+      }
+    }
+  }
+}
+
+function renderRefunds(selector, refunds, refunded) {
+  const container = find(`#${selector}`);
+  container.replaceChildren();
+  const list = (refunds ?? []).filter((order) => Boolean(order.refunded_at) === refunded);
+  if (list.length === 0) {
+    add(
+      container,
+      "p",
+      refunded ? "Aún no hay devoluciones registradas." : "No hay pedidos por devolver.",
+      "muted",
+    );
+    return;
+  }
+  for (const order of list) {
+    const card = add(container, "article", null, "team-sale-card");
+    const method = order.method === "outside" ? "Efectivo" : "Pagado con SALE";
+    add(
+      card,
+      "p",
+      `Folio ${order.folio} · ${method} · ${pesos(order.paid_amount_cents)} · ${order.point_name} · ${formatDate(order.paid_at)}`,
+    );
+    if (!refunded) {
+      const mark = add(card, "button", "Ya le devolví", "secondary");
+      mark.type = "button";
+      mark.addEventListener("click", () =>
+        attempt(async () => {
+          await call("POST", `api/panel/orders/${order.order_id}/refunded`);
+          await loadSales(selectedSalesPerformance);
+        }),
+      );
+    } else {
+      add(card, "p", `Devuelto el ${formatDate(order.refunded_at)}`, "muted");
+    }
+  }
 }
 
 async function load() {
@@ -366,6 +580,8 @@ async function load() {
   renderTimeZones();
   renderHalls();
   renderShows();
+  renderTeamMembers();
+  renderPanelPoints();
   renderDiscounts();
   renderHallSelect();
   renderPerformances();

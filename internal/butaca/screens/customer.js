@@ -67,6 +67,28 @@ function renderOrders(orders) {
     add(card, "h2", order.show_title);
     add(card, "p", `${order.hall_name} · ${dateAndTime(order.starts_at)}`, "muted");
     add(card, "p", `Folio ${order.folio}`);
+    if (order.refunded) {
+      add(card, "p", `El organizador ya registró tu devolución del folio ${order.folio}.`);
+      continue;
+    }
+    if (order.refund_requested) {
+      add(
+        card,
+        "p",
+        `Esta compra se va a devolver. Pide tu devolución con tu folio ${order.folio}.`,
+      );
+      continue;
+    }
+    if (order.performance_status === "cancelled") {
+      add(
+        card,
+        "p",
+        order.status === "paid" || order.status === "outside"
+          ? `Función cancelada. Pide tu devolución con tu folio ${order.folio}.`
+          : "Función cancelada.",
+      );
+      continue;
+    }
     if (order.status === "held") {
       add(card, "p", "Tu compra sigue pendiente. Vuelve a escanear el QR para actualizar.");
       continue;
@@ -92,11 +114,16 @@ function renderOrders(orders) {
   }
 }
 
-function renderPerformances(performances) {
+function renderPerformances(performances, linkedShow) {
   const list = find("#performances");
   list.replaceChildren();
   if (performances.length === 0) {
-    add(list, "p", "Aún no hay funciones a la venta.", "muted");
+    add(
+      list,
+      "p",
+      linkedShow ? "Esta obra no tiene funciones a la venta." : "Aún no hay funciones a la venta.",
+      "muted",
+    );
     return;
   }
   for (const performance of performances) {
@@ -224,15 +251,20 @@ async function load() {
   find("#retry").hidden = false;
   const session = await call("GET", "api/customer/session");
   timeZone = session.time_zone;
+  const linkedShowID = session.show_id ?? null;
   const [catalogue, orders] = await Promise.all([
     call("GET", `api/public/performances?install_id=${encodeURIComponent(installID)}`),
     loadOrders(),
   ]);
+  const allPerformances = catalogue.performances ?? [];
+  const performances = linkedShowID
+    ? allPerformances.filter((performance) => performance.show_id === linkedShowID)
+    : allPerformances;
   renderOrders(orders);
-  renderPerformances(catalogue.performances ?? []);
-  const hasOffers = (catalogue.performances ?? []).length > 0 || orders.length > 0;
+  renderPerformances(performances, linkedShowID !== null);
+  const hasOffers = performances.length > 0 || orders.length > 0;
   find("#retry").hidden = hasOffers;
-  if (hasOffers) notifyReady();
+  if (linkedShowID ? performances.length > 0 : hasOffers) notifyReady();
 }
 
 find("#back-to-list").addEventListener("click", () => {

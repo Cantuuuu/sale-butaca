@@ -384,6 +384,84 @@ func TestOrderTicketsIncludeZoneName(t *testing.T) {
 	}
 }
 
+func TestMyOrdersHidesRefundRequestedTickets(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"1"}, 2500)
+	order, err := m.propose(t, setup, setup.seatIDs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE orders SET status = 'paid', needs_seat = true, paid_amount_cents = 1,
+			payment_id = $3, paid_at = now()
+		WHERE install_id = $1 AND id = $2`, setup.install, order.OrderID, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.service.requestRefund(t.Context(), setup.install, order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	orders, err := m.service.myOrders(t.Context(), setup.install, []string{order.OrderToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(orders) != 1 {
+		t.Fatalf("pedidos recuperados con devolución pendiente: %d", len(orders))
+	}
+	if len(orders[0].Tickets) != 0 {
+		t.Fatalf("la compra con devolución pendiente mostró %d boletos", len(orders[0].Tickets))
+	}
+	encoded, err := json.Marshal(orders[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var customerOrder struct {
+		RefundRequested bool `json:"refund_requested"`
+	}
+	if err := json.Unmarshal(encoded, &customerOrder); err != nil {
+		t.Fatal(err)
+	}
+	if !customerOrder.RefundRequested {
+		t.Fatal("no mostró la devolución pendiente al público")
+	}
+}
+
+func TestMyOrdersShowsRecordedRefundWithoutTickets(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"1"}, 2500)
+	order, err := m.propose(t, setup, setup.seatIDs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.paid(t, m.receiver(t), "event-recorded-refund", setup.install, order.OrderID, nil)
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE performances SET status = 'cancelled'
+		WHERE install_id = $1 AND id = $2`, setup.install, setup.performanceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.service.markRefunded(t.Context(), setup.install, order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+
+	orders, err := m.service.myOrders(t.Context(), setup.install, []string{order.OrderToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(orders) != 1 || len(orders[0].Tickets) != 0 {
+		t.Fatalf("pedido devuelto recuperado con boletos: pedidos=%d", len(orders))
+	}
+	encoded, err := json.Marshal(orders[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var customerOrder map[string]any
+	if err := json.Unmarshal(encoded, &customerOrder); err != nil {
+		t.Fatal(err)
+	}
+	if customerOrder["refunded"] != true {
+		t.Fatalf("el pedido no indicó la devolución registrada: %v", customerOrder["refunded"])
+	}
+}
+
 func TestConcurrentPurchasesForOneSeatHaveOneWinner(t *testing.T) {
 	m := newButacaModule(t)
 	setup := newFixture(t, m, []string{"1"}, 2500)

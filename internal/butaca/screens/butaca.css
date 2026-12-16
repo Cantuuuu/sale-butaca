@@ -148,6 +148,16 @@ select {
   margin-block: 0.35rem;
 }
 
+.report-summary {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.report-summary h3,
+.report-summary p {
+  margin-block: 0;
+}
+
 .team-sale-card {
   border-top: 1px solid #d6dce5;
   padding-block: 0.75rem;

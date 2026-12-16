@@ -13,7 +13,10 @@ import (
 
 func TestButacaSchemaInstalled(t *testing.T) {
 	db := saletest.DB(t, migrations.FS)
-	for _, table := range []string{"halls", "zones", "seats", "shows", "performances", "prices", "orders", "tickets", "seat_claims", "points", "settings", "discounts"} {
+	for _, table := range []string{
+		"halls", "zones", "seats", "shows", "performances", "prices", "orders", "tickets",
+		"seat_claims", "points", "settings", "discounts", "team_members", "point_shows",
+	} {
 		var found bool
 		if err := db.QueryRow(t.Context(), "SELECT to_regclass($1) IS NOT NULL", table).Scan(&found); err != nil {
 			t.Fatalf("%s: %v", table, err)
