@@ -5,7 +5,7 @@
   "name": "Butaca",
   "description": "Vende boletos con butaca numerada para tus funciones.",
   "icon": "/icon.png",
-  "website": "https://github.com/Cantuuuu/sale-butaca",
+  "website": "https://github.com/crucerlabs/sale-butaca",
   "keywords": ["boletos", "butacas", "teatro", "eventos", "funciones"],
   "business_types": ["events", "education"],
   "screens": { "customer": "/", "team": "/team", "merchant": "/panel" },

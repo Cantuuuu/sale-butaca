@@ -1,95 +1,150 @@
 # Butaca
 
-Butaca te ayuda a organizar funciones de teatro y eventos: configura salas, publica obras y horarios, vende boletos y registra entradas. SALE presenta y procesa los pagos; las devoluciones las haces tú desde tu banco o en efectivo.
+**[Cómo se usa](#cómo-se-usa)** · **[Taquilla](#taquilla-con-descuentos-y-efectivo)** · **[Puerta](#puerta)** · **[El dueño](#lo-que-ve-el-dueño)** · **[Cómo cuenta](#cómo-cuenta-y-cobra)** · **[Pruébalo](#pruébalo)** · **[Con Claude](#cámbialo-con-claude)** · **[Comandos](#comandos)** · **[Publicar](#para-publicarlo)**
 
-Mapa de límites y hallazgos: [FRONTERA.md](FRONTERA.md).
+[SALE](https://github.com/sale-mx/sale-modulo) cobra con CoDi en México: tu cliente acepta el cobro en la app de su banco, sin tarjeta ni terminal.
+**Butaca** vende boletos con butaca numerada para teatros, foros y funciones escolares. El público escanea el QR del cartel, elige sus lugares en el mapa y paga; la taquilla vende en el mostrador con descuentos; la puerta deja pasar cada boleto una sola vez; y el dueño ve cuánto se vendió, quién vendió y a quién devolverle si una función se cancela.
 
-## Público
+No es otra app: vive en **SALE Cobros** (taquilla y puerta) y en **SALE Negocio** (el dueño), y en la pantalla que abre el QR del cartel (quien compra). Nunca cobra ni guarda datos de quien paga.
 
-Quien escanea el QR del cartel puede elegir una función, seleccionar butacas y pagar desde SALE. En el panel puedes ligar cada QR a una obra para abrir sus funciones directamente.
+> Mapa de lo que SALE permite y lo que no, con lo que hizo Butaca en cada caso: [docs/frontera.md](docs/frontera.md). Tropiezos con la plantilla: [docs/fricciones.md](docs/fricciones.md).
 
-![Mapa de butacas para elegir boletos](docs/butaca-publico-mapa.png)
+## Cómo se usa
 
-## Taquilla
+<p align="center">
+  <img src="docs/capturas/publico-mapa.png" width="30%" alt="Mapa de butacas de una función: libres, ocupadas y las elegidas, con el total a pagar.">
+</p>
 
-Tu equipo puede elegir una función, seleccionar butacas, aplicar descuentos y proponer el total a SALE. Butaca registra la venta cuando SALE avisa que se pagó, incluso si el pago fue en efectivo.
+1. El público escanea el **QR del cartel**. Si el QR está ligado a una obra, ve solo sus funciones.
+2. Elige hasta **10 butacas** en el mapa (o cuántos lugares, en una sala de cupo general) y toca **Seguir**.
+3. SALE le manda el cobro a su banco. Al pagar, se queda con **Tus boletos**: un QR por butaca y su folio de 6 caracteres. Si vuelve a escanear el QR del cartel, los encuentra.
 
-![Selección de butacas en taquilla](docs/butaca-taquilla.png)
+La butaca se aparta **12 minutos** mientras paga. Si dos personas quieren la misma, solo una la consigue; a la otra se le avisa al momento.
+
+## Taquilla, con descuentos y efectivo
+
+<p align="center">
+  <img src="docs/capturas/taquilla.png" width="30%" alt="Taquilla: butacas A2 y A3 elegidas, cada una con descuento Estudiante 50%, cotización de $100.00 y el botón Cobrar.">
+</p>
+
+En **SALE Cobros**, Butaca abre la taquilla: elige la función, toca las butacas (hasta 50), ponle a cada una su descuento y toca **Calcular total** y **Cobrar**. Antes de mandar el cobro enseña el **folio** para dárselo al cliente. Lo que el comercio marca como cobrado fuera de SALE (efectivo) queda como **Efectivo** y también deja entrar.
 
 ## Puerta
 
-El equipo busca un folio o escanea el QR de cada boleto para verificarlo y registrar la entrada. Si una función se canceló, Butaca avisa antes de admitir el boleto.
+<p align="center">
+  <img src="docs/capturas/puerta.png" width="30%" alt="Puerta: el contador Entraron 1 de 3, el campo de código o folio, el botón Leer con la cámara y los boletos del folio, uno ya entró y otro con el botón Dejar pasar.">
+</p>
 
-## Panel
+El equipo elige la función que está entrando y **lee el QR del boleto con la cámara**, o escribe el código o el **folio**. Cada boleto entra **una sola vez** y queda anotado quién lo dejó pasar. Si no entra, dice por qué: otra función, sin pagar, ya entró a las 16:20, función cancelada o "pagó sin butaca".
 
-Configura salas, obras, funciones, descuentos, nombres del equipo y enlaces entre QR y obras. Revisa boletos vendidos, entradas, ventas por QR, por persona y con descuento. También puedes cancelar funciones, llevar el seguimiento de devoluciones manuales y asignar butacas pendientes.
+## Lo que ve el dueño
 
-![Reporte de una función en el panel](docs/butaca-panel-reporte.png)
+<p align="center">
+  <img src="docs/capturas/panel-reporte.png" width="30%" alt="Reporte de una función: boletos vendidos, Entraron 1 de 3, ventas por QR, por persona del equipo y por descuento.">
+</p>
 
-Para regenerar estas capturas con datos de demostración, deja `make dev` corriendo y ejecuta:
+| Qué                      | Cómo                                                                                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Salas**                | Cuadrícula de filas y lugares con zonas y pasillos, o cupo general (hasta 2,000). Una sala con boletos vendidos no se edita: se duplica |
+| **Obras y funciones**    | Fecha y hora, y un precio por zona de $1 a $50,000                                                                                      |
+| **Descuentos**           | Por ejemplo "Estudiante 50%" (1 a 99%). Se desactivan, no se borran, para que los reportes conserven su nombre                          |
+| **Tu equipo y tus QR**   | Ponle nombre a quien vende ("Lupita, taquilla") y liga cada QR a una obra                                                               |
+| **Reporte por función**  | Vendidos, "Entraron n de m", ventas por QR, por persona y por descuento; lo pagado con SALE va aparte del efectivo                      |
+| **Cancelar una función** | Deja de vender, libera los apartados y la puerta no deja entrar. **Por devolver** lista cada pedido con folio, importe, método y QR     |
+| **Pagó sin butaca**      | Si un pago llega tarde y la butaca ya es de otro, el dueño le elige otra en el mapa o le devuelve                                       |
 
-```sh
-cd e2e && BUTACA_DOCS=1 pnpm exec playwright test docs.spec.ts
+SALE no devuelve dinero: la devolución la hace el dueño desde su banco o en efectivo, y en Butaca solo queda anotada con **Ya le devolví**.
+
+## Cómo cuenta y cobra
+
+- **El precio y el total los pone el servidor**, en centavos, con los precios y descuentos del momento. La taquilla manda el total que cotizó y, si algo cambió, se vuelve a cotizar antes de cobrar.
+- **Sin dobles ventas:** cada butaca de cada función tiene un solo apartado a la vez, protegido por la base de datos.
+- **Solo `payment.paid` (o `payment.closed_outside`) confirma un pedido.** Si el pago llega después de vencido el apartado y la butaca sigue libre, se reclama; si ya es de otro, el pedido queda "Pagó sin butaca".
+- **Límites:** $50,000 por compra, 10 boletos al público y 50 en taquilla.
+- **Qué guarda:** salas, obras, funciones, precios, descuentos, boletos y entradas, y los nombres de los QR. Nada de quien paga: el boleto se encuentra con un código aleatorio que vive en su celular (solo se guarda su huella) o con el folio.
+
+> [!NOTE]
+> Con una cuenta de prueba de SALE se cobra $0.01, pero los reportes enseñan el total real del pedido.
+
+## Pruébalo
+
+Necesitas [Docker](https://www.docker.com), [Go 1.27](https://go.dev), [Node 24](https://nodejs.org), [pnpm](https://pnpm.io), `make` y `bash` (en Windows, Git Bash).
+
+1. Clona este repositorio.
+2. Instala las pruebas: `cd e2e && pnpm install && pnpm exec playwright install chromium && cd ..`
+3. Corre `make dev`.
+
+Es SALE completo en tu computadora, con banco y dinero de mentira. En el tablero, **http://localhost:8780**, aceptas el cobro como si fueras el banco. En **http://localhost:8781/comercio** entra con `dueno@ejemplo.mx` y `desarrollo`: en **SALE Negocio** (`/panel`, Módulos → Butaca) crea una sala, una obra y una función; luego abre el QR de ejemplo para comprar y **SALE Cobros** para la taquilla y la puerta.
+
+## Cámbialo con Claude
+
+Butaca trae las mismas skills que la [plantilla](https://github.com/sale-mx/sale-modulo): revisan si se puede, lo planean, lo construyen con pruebas y lo revisan. Abre [Claude Code](https://claude.com/claude-code) en esta carpeta y pega:
+
+```text
+Lee README.md, CLAUDE.md y kit/contract/capabilities.md, y trabaja como dicen.
+
+Lo que quiero en Butaca: [describe el cambio con tus palabras]
 ```
 
-## Revisión de la ficha por SALE
-
-`sale.module.json` describe las pantallas y los eventos que Butaca necesita. SALE revisa la ficha, el código, los datos que guarda y los servicios que usa antes de verificar el módulo. Butaca no recibe datos de tarjetas ni mueve dinero: SALE gestiona el pago y avisa cuando se completa.
-
-## Probarlo con `make dev`
-
-Necesitas [Docker](https://www.docker.com), [Go 1.27](https://go.dev), [Node 24](https://nodejs.org) y [pnpm](https://pnpm.io).
-
-1. Corre `make dev` y abre **http://localhost:8780**.
-2. En el tablero de SALE, entra como comercio a Butaca y crea una sala, una obra y una función.
-3. Abre la pantalla pública para elegir butaca y termina el pago con el banco de prueba.
-4. Entra a Taquilla para hacer una venta de equipo y a Puerta para admitir un boleto por folio o QR.
-5. Vuelve al Panel para consultar el reporte y revisar las devoluciones.
-
-Los pagos de prueba no mueven dinero real. Deja `make dev` corriendo mientras pruebas el módulo.
+| Dónde                      | Qué                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `sale.module.json`         | La ficha: nombre, ícono, pantallas, cámara y cómo la buscan los comercios                                         |
+| `internal/butaca/`         | Salas, funciones, apartados, taquilla, puerta, reportes y devoluciones, cada uno con sus pruebas                  |
+| `internal/butaca/screens/` | El público (`customer`), la taquilla y puerta (`team`) y el dueño (`panel`)                                       |
+| `migrations/`              | Sus tablas                                                                                                        |
+| `e2e/`                     | Pruebas de punta a punta contra SALE, y las imágenes de este README                                               |
+| `kit/`                     | El contrato y las piezas de la plantilla. Empieza por [lo que se puede y lo que no](kit/contract/capabilities.md) |
 
 ## Comandos
 
-| Comando         | Para qué                                                                      |
-| --------------- | ----------------------------------------------------------------------------- |
-| `make dev`      | Levanta SALE y tu módulo. `Ctrl+C` y otra vez `make run` para ver tus cambios |
-| `make check`    | Formato y errores comunes                                                     |
-| `make test`     | Pruebas de tu servidor                                                        |
-| `make conforme` | Revisa el contrato, con `make dev` corriendo                                  |
-| `make registro` | Registra tu módulo ya publicado con la llave que te dio SALE                  |
-| `make e2e`      | Contrato y pagos completos en un navegador                                    |
-| `make capturas` | Toma en `capturas/` tus pantallas para el README                              |
-| `make audit`    | Vulnerabilidades en dependencias                                              |
-| `make kit`      | Trae la última versión del kit y te dice qué copiar de lo demás               |
-| `make stop`     | Apaga SALE y olvida los datos de prueba de todos tus módulos                  |
+| Comando         | Para qué                                                                     |
+| --------------- | ---------------------------------------------------------------------------- |
+| `make dev`      | Levanta SALE y Butaca. `Ctrl+C` y otra vez `make run` para ver tus cambios   |
+| `make check`    | Formato y errores comunes                                                    |
+| `make test`     | Pruebas del servidor                                                         |
+| `make conforme` | Revisa el contrato, con `make dev` corriendo                                 |
+| `make e2e`      | Compras, taquilla, puerta y devoluciones completas en un navegador           |
+| `make audit`    | Vulnerabilidades en dependencias                                             |
+| `make capturas` | Vuelve a tomar las imágenes de este README, con datos de demostración        |
+| `make registro` | Registra el módulo ya publicado con la llave que te dio SALE                 |
+| `make publicar` | Publica en Google Cloud con `infra/produccion.env`. La primera vez crea todo |
+| `make secreto`  | Guarda en Google Cloud el secreto que te contestó `make registro`            |
+| `make kit`      | Trae la última versión del kit                                               |
+| `make stop`     | Apaga SALE y olvida los datos de prueba                                      |
 
-`make conforme` revisa la ficha y el ícono como SALE, menos lo que solo ve el registro: que el `id` y el nombre estén libres y que tu dirección sea https en internet. En `make dev` tu módulo sale como verificado y hecho por SALE; en SALE de verdad empieza "No verificado" y con tu nombre.
+## Siempre al día
 
-Cada módulo tiene su propia base, pero SALE atiende a uno a la vez: al último en el que corriste `make dev`. Antes, detén el `make run` del otro; si se te olvida, `make` te avisa.
+Cada día, la acción **actualizar** busca una versión nueva del kit y de SALE. Si las pruebas pasan, la guarda en `main`. Si no pasan, no cambia nada y GitHub avisa.
+
+> [!IMPORTANT]
+> Por eso **no se edita `kit/`**: se reemplaza completo.
 
 ## Para publicarlo
 
 1. Que pasen `make check`, `make test`, `make e2e` y `make audit`.
 2. Prepara dónde publicarlo: el `Dockerfile`, con https y PostgreSQL 18 o más nuevo. Antes de cada versión corre `/server migrate`.
-3. Completa la ficha para que los comercios te encuentren: un `icon.png` cuadrado (de 128 a 512 px, hasta 256 KB), tu página (`website`), hasta 10 palabras con las que te buscarían (`keywords`) y los giros para los que sirves (`business_types`; sin ninguno, sirves a cualquier negocio).
-4. Pide una **llave de registro** a [sale@crucerlabs.com](mailto:sale@crucerlabs.com). Sirve para un módulo, una vez, y vence a los 30 días. Dile también cuál es tu negocio en SALE: es el que podrá probarlo.
-5. Publícalo con las direcciones de SALE de [kit/produccion.env](kit/produccion.env), tu `MODULE_DATABASE_URL` y `SALE_MODULE_SECRET`. En este último pon por ahora un secreto provisional tuyo (`whsec_` y base64, por ejemplo `echo "whsec_$(openssl rand -base64 32)"`). No uses el de `dev/env.sh`: es público y cualquiera podría mandarte pagos falsos.
+3. La ficha ya trae lo que ve el comercio: [`icon.png`](icon.png), la página del módulo, las palabras con las que lo buscan y los giros (eventos y educación).
+4. Pide una **llave de registro** a [sale@crucerlabs.com](mailto:sale@crucerlabs.com). Sirve para un módulo, una vez, y vence a los 30 días. Dile cuál es tu negocio en SALE: es el que podrá probarlo.
+5. Publícalo con las direcciones de SALE de [kit/produccion.env](kit/produccion.env), tu `MODULE_DATABASE_URL` y `SALE_MODULE_SECRET`: ahí pon un secreto provisional tuyo (`echo "whsec_$(openssl rand -base64 32)"`), nunca el de `dev/env.sh`, que es público.
 6. Corre `make registro DIRECCION=<la de tu módulo>` y pega la llave: te contesta el **secreto** una sola vez.
-7. Cambia el provisional por ese secreto en `SALE_MODULE_SECRET` de tu servidor. **Nunca lo pongas en el repositorio.**
+7. Cambia el provisional por ese secreto en tu servidor. **Nunca lo pongas en el repositorio.**
 
-Si tu PostgreSQL también guarda otras bases, dale a tu módulo su propio usuario, con permisos solo sobre la suya. En Cloud SQL, el que crea `gcloud sql users create` tiene permisos sobre todas: crea el tuyo con SQL.
+### En Google Cloud, con un comando
 
-En Git Bash, `gcloud` recibe `/server` como `C:/Program Files/Git/server`: empieza ese comando con `MSYS2_ARG_CONV_EXCL="/server"` y escribe `/server` aparte, no pegado a `=` (con `MSYS_NO_PATHCONV=1`, `gcloud` deja de funcionar).
+[`infra/publicar.sh`](infra/publicar.sh) hace los pasos 2, 5 y 7: Cloud Run para el servidor, con https; Cloud SQL con PostgreSQL 18 para los datos, y Secret Manager para las contraseñas.
 
-Si un comando es largo, guarda sus partes en variables cortas (`MODULO=…`) antes de pegarlo: una línea larga se puede partir al pegarla.
+**Sirve para muchos módulos.** Todos comparten una sola base (`modulos`), y cada uno tiene ahí su propia base, usuario y secretos (`butaca-database-url`, `butaca-sale-secret`). Copia `infra/produccion.env.example` como `infra/produccion.env` y pon tu proyecto.
 
-Entra como **No verificado**: lo ven tu negocio y los que SALE le asigne a tu cuenta de creador. Cuando SALE revisa el código, los datos que guarda y los servicios que usa, lo verifica y lo ven todos. Solo aprueba módulos que cumplen [lo que permite la ley](kit/contract/legal.md). Si SALE quita un negocio de tu lista, se le apaga y deja de mandarte sus eventos.
+1. Instala [gcloud](https://cloud.google.com/sdk/docs/install) y entra con `gcloud auth login`.
+2. `make publicar`. La primera vez crea la base compartida (tarda unos 10 minutos); al final te dice la dirección del módulo.
+3. `make registro DIRECCION=<la dirección del módulo>` y pega la llave.
+4. `make secreto` y pega el secreto que te contestó. El módulo se reinicia con él.
 
-Si después cambias la ficha (nombre, ícono, pantallas, eventos o lo que pides), publícala y pide a SALE que la apruebe, al mismo correo: hasta entonces usa la que ya tiene. Desde que lo pides hasta que la aplica, no la vuelvas a publicar, y no quites ni muevas rutas. Si cambias de dirección o se filtra tu secreto, también se lo pides por ahí. **Nunca mandes una llave ni un secreto** por correo, en un issue ni en el chat. Todo esto, en [Cambiar la ficha](kit/contract/README.md#cambiar-la-ficha).
+Entra como **No verificado**: solo lo ve tu negocio hasta que SALE revisa el código, los datos que guarda y los servicios que usa. Solo aprueba módulos que cumplen [lo que permite la ley](kit/contract/legal.md). Si después cambias la ficha, pide a SALE que la apruebe y no quites rutas mientras tanto: todo está en [Cambiar la ficha](kit/contract/README.md#cambiar-la-ficha).
 
 > [!NOTE]
 > Por ahora las llaves son solo por invitación.
 
 ## Licencia
 
-El código de Butaca está bajo la licencia [MIT](LICENSE). El nombre, el logo y las ilustraciones de SALE no forman parte de este proyecto. La imagen `ghcr.io/sale-mx/sale-dev` sirve solo para desarrollar y probar módulos.
+[MIT](LICENSE). Hecho a partir de la [plantilla de módulos de SALE](https://github.com/sale-mx/sale-modulo) (MIT). Las imágenes de este README son de las pantallas de este módulo. SALE es de sus dueños; este módulo no está afiliado a SALE.
