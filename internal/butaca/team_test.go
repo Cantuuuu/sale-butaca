@@ -414,6 +414,32 @@ func TestTeamCanListPerformancesStartedWithinAnHour(t *testing.T) {
 	}
 }
 
+func TestPanelPerformanceMapUsesDoorWindow(t *testing.T) {
+	m := newButacaModule(t)
+	setup := newFixture(t, m, []string{"1"}, 2500)
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE performances SET starts_at = now() - interval '2 hours'
+		WHERE install_id = $1 AND id = $2`, setup.install, setup.performanceID); err != nil {
+		t.Fatal(err)
+	}
+
+	m.core.SignIn(&sale.Merchant{InstallID: setup.install})
+	response := m.do(http.MethodGet, "/api/panel/performances/"+setup.performanceID.String()+"/map", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("mapa del panel durante la puerta: HTTP %d, %s", response.Code, response.Body.String())
+	}
+
+	m.core.SignInTeam(&sale.Team{
+		InstallID: setup.install,
+		Point:     sale.Point{ID: uuid.New(), Name: "Taquilla"},
+		Member:    sale.Member{ID: "equipo"},
+	})
+	response = requestTeam(t, m, http.MethodGet, "/api/team/performances/"+setup.performanceID.String(), "")
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("el mapa de taquilla siguió abierto después de una hora: HTTP %d, %s", response.Code, response.Body.String())
+	}
+}
+
 func TestTeamSalesDoNotExposeCustomerProposalsForResumption(t *testing.T) {
 	m := newButacaModule(t)
 	setup := newFixture(t, m, []string{"1"}, 2500)

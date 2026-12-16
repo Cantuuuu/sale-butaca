@@ -138,14 +138,18 @@ func (s *Service) salePerformances(ctx context.Context, install uuid.UUID, team 
 }
 
 func (s *Service) performanceMap(ctx context.Context, install, performanceID uuid.UUID) (PerformanceMap, error) {
-	return s.performanceMapWithin(ctx, install, performanceID, false)
+	return s.performanceMapWithin(ctx, install, performanceID, 0)
 }
 
 func (s *Service) teamPerformanceMap(ctx context.Context, install, performanceID uuid.UUID) (PerformanceMap, error) {
-	return s.performanceMapWithin(ctx, install, performanceID, true)
+	return s.performanceMapWithin(ctx, install, performanceID, 60*time.Minute)
 }
 
-func (s *Service) performanceMapWithin(ctx context.Context, install, performanceID uuid.UUID, team bool) (PerformanceMap, error) {
+func (s *Service) panelPerformanceMap(ctx context.Context, install, performanceID uuid.UUID) (PerformanceMap, error) {
+	return s.performanceMapWithin(ctx, install, performanceID, 6*time.Hour)
+}
+
+func (s *Service) performanceMapWithin(ctx context.Context, install, performanceID uuid.UUID, since time.Duration) (PerformanceMap, error) {
 	var view PerformanceMap
 	var hallID uuid.UUID
 	var layout []byte
@@ -155,8 +159,8 @@ func (s *Service) performanceMapWithin(ctx context.Context, install, performance
 		JOIN shows sh ON sh.install_id = p.install_id AND sh.id = p.show_id
 		JOIN halls h ON h.install_id = p.install_id AND h.id = p.hall_id
 		WHERE p.install_id = $1 AND p.id = $2 AND p.status = 'on_sale'
-			AND p.starts_at > CASE WHEN $3 THEN now() - interval '60 minutes' ELSE now() END`,
-		install, performanceID, team).Scan(&hallID, &view.ShowTitle, &view.HallName, &view.HallType, &view.StartsAt, &layout)
+			AND p.starts_at > now() - make_interval(secs => $3)`,
+		install, performanceID, since.Seconds()).Scan(&hallID, &view.ShowTitle, &view.HallName, &view.HallType, &view.StartsAt, &layout)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PerformanceMap{}, ErrNotFound
 	}

@@ -375,7 +375,7 @@ func (s *Service) handlePanelPerformanceMap(w http.ResponseWriter, r *http.Reque
 		sale.ReplyError(w, http.StatusBadRequest, "La función no es válida.")
 		return
 	}
-	view, err := s.teamPerformanceMap(r.Context(), merchant.InstallID, id)
+	view, err := s.panelPerformanceMap(r.Context(), merchant.InstallID, id)
 	if err != nil {
 		s.replyInputError(w, err)
 		return
